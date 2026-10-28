@@ -1,0 +1,29 @@
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.vercel/
+
+# 비밀키 — 빈 양식(.env.example)만 커밋
+.env
+.env.*
+!.env.example
+
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Revit 모델과 백업 — 저장소에 올리지 않음
+*.rvt
+*.rfa
+*.rte
+*.rws
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
