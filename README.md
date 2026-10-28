@@ -37,6 +37,7 @@ Revit 모델(.rvt)은 수정하지 않습니다. 애드인은 모델에서 프�
 | [데이터 형식](docs/data-model.md) | 테이블 · 저장 경로 · QR · 권한. **웹 · 애드인 · 서버의 기준** |
 | [결정 기록](docs/decisions.md) | 왜 이렇게 정했는지 (D-01 ~) |
 | [진행 상황](docs/roadmap.md) | 단계별 할 일과 담당 |
+| [Revit 작업 안내](docs/revit-model-guide.md) | 애드인 확인, 시연 모델 준비 (Revit에서 직접) |
 
 ---
 
@@ -45,7 +46,7 @@ Revit 모델(.rvt)은 수정하지 않습니다. 애드인은 모델에서 프�
 | 폴더 | 내용 | 상태 |
 |---|---|---|
 | `docs/` | 설계 문서 | 설계 v2 작성됨 |
-| `supabase/` | 서버 설정 SQL, 연결 테스트 | v1 작성됨 → v2는 7단계 |
+| `supabase/` | 서버 설정 SQL, 시드, 연결 테스트 | v2 작성됨 · Supabase 실행 대기 |
 | `web/` | 현장 웹 · 관리자 웹 (Next.js) | 9 · 10단계 |
 | `revit-addin/` | Revit 애드인 (C#) | 방 클릭 → 번호 표시까지. v2는 8 · 11단계 |
 | `tools/` | Dynamo 스크립트 | 선택사항 |
