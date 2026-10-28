@@ -55,6 +55,15 @@ public class App : IExternalApplication
             ToolTip = "모델에서 한 지점을 찍어 그 위치의 방을 찾습니다",
             LongDescription = "방 안쪽 바닥을 클릭하세요. 평면도와 3D 뷰 모두에서 쓸 수 있습니다.",
         });
+
+        // 모델을 바꾸는 버튼은 패널을 따로 둔다 (결정 D-22)
+        RibbonPanel admin = app.CreateRibbonPanel(tabName, "모델 관리");
+        admin.AddItem(new PushButtonData("BimPhoto.PrepareModel", "모델 준비", assembly, typeof(PrepareModelCommand).FullName)
+        {
+            ToolTip = "모델을 바꿉니다 — 프로젝트 정보 · 공유 매개변수 · 고른 세대를 문 기준으로 나누기",
+            LongDescription = "나눌 세대와 공용부를 룸 일람표에서 선택하거나, 버튼을 누른 뒤 안쪽 바닥을 클릭하세요. "
+                            + "적용하기 전에 미리보기를 보여주고, 적용한 뒤에도 Ctrl+Z 한 번으로 되돌릴 수 있습니다.",
+        });
     }
 
     private static void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -68,6 +77,9 @@ public class App : IExternalApplication
         if (ids.Count == 0)
             return;
 
-        Pane.ShowResult(RoomResolver.FromSelection(doc, ids.ToList()));
+        // 뷰 · 시트만 고른 경우도 마지막 방을 그대로 둔다
+        RoomResult? result = RoomResolver.FromSelection(doc, ids.ToList());
+        if (result is not null)
+            Pane.ShowResult(result);
     }
 }

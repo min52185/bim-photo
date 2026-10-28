@@ -60,8 +60,26 @@ Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍�
 | `BimPhoto/Commands.cs` | 리본 버튼 `사진 패널` · `위치 찍기`, 패널 버튼용 ExternalEvent |
 | `BimPhoto/BimPhoto.addin.template` | Revit 등록 파일 양식. 빌드 시 DLL 경로가 채워짐 |
 | `BimPhoto/BimPhoto.csproj` | 빌드 설정. Revit API 참조, 자동 등록 |
+| `BimPhoto/ModelPrep/SharedParams.cs` | 공유 매개변수 3개 — 고정 GUID, Room에 붙이기 |
+| `BimPhoto/ModelPrep/SpaceTypes.cs` | 공간종류 목록, 이름 → 종류 규칙 |
+| `BimPhoto/ModelPrep/PrepPlanner.cs` | 분석 — 빈 영역 시험 배치 → 문 연결 → 위생기구 → 되돌리고 미리보기 표 만들기 |
+| `BimPhoto/ModelPrep/PrepWindow.xaml(.cs)` | 미리보기 창 — 표에서 고치고 적용 |
+| `BimPhoto/ModelPrep/PrepApplier.cs` | 적용 — 세 단계를 한 묶음으로, Ctrl+Z 한 번 |
 
-모든 명령은 `TransactionMode.ReadOnly`입니다. 모델을 바꾸는 코드(트랜잭션)를 추가하지 마세요.
+**모델을 바꾸는 코드는 `ModelPrep/`의 모델 준비 명령에만 있습니다** (결정 D-22). 사진 보기 기능의 명령은 모두 `TransactionMode.ReadOnly`이고, 여기에 트랜잭션을 추가하지 마세요.
+
+## 모델 준비 (R-16)
+
+리본 **BIM 사진 → 모델 관리 → 모델 준비**. 사용법은 [Revit 작업 안내](../docs/revit-model-guide.md) 6-2.
+
+| 순서 | 하는 일 | 모델 |
+|---|---|---|
+| 1 | 고른 Room(선택 또는 바닥 찍기)을 세대 · 공용부로 나눔 (이름 규칙) | 안 바뀜 |
+| 2 | 분석 — 세대 안 룸 경계 꺼진 벽을 시험으로 켜고, 빈 영역에 Room을 시험 배치, 문 양쪽 Room(위치 계산 + `FromRoom` · `ToRoom`)으로 세대 연결, 위생기구로 화장실 추정. 기록은 `%APPDATA%\BimPhoto\prep-log.txt` | 시험 후 **되돌림** |
+| 3 | 미리보기 — 사람이 확인 · 수정 | 안 바뀜 |
+| 4 | 적용 — 프로젝트 정보 → 공유 매개변수 → 세대 안 벽 룸 경계 → 공간. TransactionGroup 하나로 묶음 | **바뀜**, Ctrl+Z 한 번 |
+
+`Program Files`의 원본 샘플에서는 실행되지 않습니다.
 
 ## 등록 해제
 

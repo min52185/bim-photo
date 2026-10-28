@@ -36,22 +36,23 @@ internal static class RoomResolver
 
     private static readonly XYZ Lift = new(0, 0, LiftFt);
 
-    public static RoomResult FromSelection(Document doc, IEnumerable<ElementId> ids)
+    /// <summary>선택한 요소로 방을 찾는다. 모델 요소가 하나도 없으면(뷰만 고름 등) null</summary>
+    public static RoomResult? FromSelection(Document doc, IEnumerable<ElementId> ids)
     {
         RoomResult? firstMiss = null;
-        foreach (ElementId id in ids)
+        foreach (Element el in ModelElements(doc, ids))
         {
-            Element? el = doc.GetElement(id);
-            if (el is null)
-                continue;
-
             RoomResult r = FromElement(doc, el);
             if (r.Room is not null)
                 return r;
             firstMiss ??= r;
         }
-        return firstMiss ?? new RoomResult(RoomSource.NotFound, null, [], "");
+        return firstMiss;
     }
+
+    // 프로젝트 탐색기에서 뷰 · 시트를 누른 것도 선택으로 들어온다. 방과 상관없으니 뺀다
+    private static IEnumerable<Element> ModelElements(Document doc, IEnumerable<ElementId> ids) =>
+        ids.Select(doc.GetElement).OfType<Element>().Where(e => e is not View);
 
     /// <summary>"위치 찍기"로 얻은 점. 면 위의 점이라 경계에 걸리면 주변을 조금씩 찔러본다</summary>
     public static RoomResult FromPoint(Document doc, XYZ point, string info)
@@ -72,6 +73,15 @@ internal static class RoomResolver
         return new RoomResult(RoomSource.NotFound, null, [], info);
     }
 
+    /// <summary>선택한 요소들이 가리키는 Room을 겹치지 않게 모은다 (모델 준비에서 씀)</summary>
+    public static List<Room> RoomsFromSelection(Document doc, IEnumerable<ElementId> ids) =>
+        ModelElements(doc, ids)
+           .Select(e => FromElement(doc, e).Room)
+           .OfType<Room>()
+           .GroupBy(r => r.Id.Value)
+           .Select(g => g.First())
+           .ToList();
+
     private static RoomResult FromElement(Document doc, Element el)
     {
         string info = Describe(el);
@@ -80,6 +90,10 @@ internal static class RoomResolver
         {
             case Room room:
                 return new RoomResult(RoomSource.DirectRoom, room, [], info);
+
+            // 평면도에서 가장 누르기 쉬운 것이 방 이름표다
+            case RoomTag tag when tag.Room is not null:
+                return new RoomResult(RoomSource.DirectRoom, tag.Room, [], info);
 
             case FamilyInstance fi:
                 List<Room> hosted = Distinct(fi.Room, fi.ToRoom, fi.FromRoom);
