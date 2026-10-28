@@ -42,7 +42,7 @@ function toM2(raw) {
 
 const sql = (v) => (v === null || v === "" ? "null" : `'${String(v).replace(/'/g, "''")}'`);
 
-const rows = parseCsv(readFileSync(SRC, "utf8").replace(/^﻿/, ""));
+const rows = parseCsv(readFileSync(SRC, "utf8").replace(/^\uFEFF/, ""));
 const headerIdx = rows.findIndex((r) => ["번호", "Number"].includes((r[0] || "").trim()));
 if (headerIdx < 0) throw new Error("헤더 줄(번호 / Number)을 찾지 못했습니다");
 

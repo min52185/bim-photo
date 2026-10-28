@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Revit 2026은 .NET 8에서 동작한다. SDK가 9여도 대상은 net8.0-windows로 고정 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BimPhoto</RootNamespace>
+    <AssemblyName>BimPhoto</AssemblyName>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- Revit DLL이 참조하는 System.Drawing 등의 버전 차이 경고. 실행에는 영향 없음 -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RevitInstallDir Condition="'$(RevitInstallDir)' == ''">C:\Program Files\Autodesk\Revit 2026</RevitInstallDir>
+    <RevitAddinsDir>$(APPDATA)\Autodesk\Revit\Addins\2026</RevitAddinsDir>
+    <!-- 빌드할 때 Revit 애드인 목록에 자동 등록. 끄려면: dotnet build -p:RegisterAddin=false -->
+    <RegisterAddin Condition="'$(RegisterAddin)' == ''">true</RegisterAddin>
+  </PropertyGroup>
+
+  <!-- Revit API는 Revit이 이미 갖고 있으므로 출력 폴더에 복사하지 않는다 -->
+  <ItemGroup>
+    <Reference Include="RevitAPI">
+      <HintPath>$(RevitInstallDir)\RevitAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="RevitAPIUI">
+      <HintPath>$(RevitInstallDir)\RevitAPIUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="BimPhoto.addin.template" />
+  </ItemGroup>
+
+  <!-- 빌드 결과 DLL 경로를 넣은 매니페스트(.addin)를 Revit 애드인 폴더에 쓴다.
+       DLL을 복사하지 않고 bin 폴더를 가리키므로, Revit이 켜져 있으면 다시 빌드할 수 없다 (DLL 잠김) -->
+  <Target Name="RegisterRevitAddin" AfterTargets="Build" Condition="'$(RegisterAddin)' == 'true' and '$(APPDATA)' != ''">
+    <PropertyGroup>
+      <AddinManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\BimPhoto.addin.template').Replace('{ASSEMBLY_PATH}', '$(TargetPath)'))</AddinManifest>
+    </PropertyGroup>
+    <MakeDir Directories="$(RevitAddinsDir)" />
+    <WriteLinesToFile File="$(RevitAddinsDir)\BimPhoto.addin" Lines="$(AddinManifest)" Overwrite="true" Encoding="utf-8" />
+    <Message Importance="high" Text="Revit 애드인 등록: $(RevitAddinsDir)\BimPhoto.addin" />
+  </Target>
+
+</Project>

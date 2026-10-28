@@ -1,0 +1,73 @@
+using System;
+using System.Linq;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
+
+namespace BimPhoto;
+
+/// <summary>
+/// Revit 시작 시 사진 패널과 리본 버튼을 등록하고, 선택이 바뀔 때마다 패널을 갱신한다.
+/// 모델은 수정하지 않는다 (결정 D-05). 선택 감지는 SelectionChanged (결정 D-06).
+/// </summary>
+public class App : IExternalApplication
+{
+    public static readonly DockablePaneId PaneId = new(new Guid("EDAF2719-6526-4534-9803-934FE68DACE4"));
+
+    internal static PhotoPane? Pane { get; private set; }
+
+    public Result OnStartup(UIControlledApplication app)
+    {
+        Pane = new PhotoPane();
+        app.RegisterDockablePane(PaneId, "BIM 현장사진", Pane);
+        CreateRibbon(app);
+        app.SelectionChanged += OnSelectionChanged;
+        return Result.Succeeded;
+    }
+
+    public Result OnShutdown(UIControlledApplication app)
+    {
+        app.SelectionChanged -= OnSelectionChanged;
+        return Result.Succeeded;
+    }
+
+    private static void CreateRibbon(UIControlledApplication app)
+    {
+        const string tabName = "BIM 사진";
+        try
+        {
+            app.CreateRibbonTab(tabName);
+        }
+        catch (Autodesk.Revit.Exceptions.ArgumentException)
+        {
+            // 이미 있는 탭
+        }
+
+        RibbonPanel panel = app.CreateRibbonPanel(tabName, "현장사진");
+        string assembly = typeof(App).Assembly.Location;
+
+        panel.AddItem(new PushButtonData("BimPhoto.ShowPane", "사진 패널", assembly, typeof(ShowPaneCommand).FullName)
+        {
+            ToolTip = "BIM 현장사진 패널을 엽니다",
+        });
+        panel.AddItem(new PushButtonData("BimPhoto.PickPoint", "위치 찍기", assembly, typeof(PickPointCommand).FullName)
+        {
+            ToolTip = "모델에서 한 지점을 찍어 그 위치의 방을 찾습니다",
+            LongDescription = "방 안쪽 바닥을 클릭하세요. 평면도와 3D 뷰 모두에서 쓸 수 있습니다.",
+        });
+    }
+
+    private static void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        Document? doc = e.GetDocument();
+        if (Pane is null || doc is null)
+            return;
+
+        var ids = e.GetSelectedElements();
+        // 빈 곳을 눌러 선택이 풀려도 마지막으로 찾은 방은 그대로 보여준다
+        if (ids.Count == 0)
+            return;
+
+        Pane.ShowResult(RoomResolver.FromSelection(doc, ids.ToList()));
+    }
+}

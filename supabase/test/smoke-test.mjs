@@ -31,7 +31,7 @@ function loadEnv() {
     process.exit(1);
   }
   const env = {};
-  for (const line of text.replace(/^﻿/, "").split(/\r?\n/)) {
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
     if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "");
   }
