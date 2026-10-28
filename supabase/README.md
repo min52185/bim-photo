@@ -41,9 +41,9 @@
 
 | 이메일 | 역할 |
 |---|---|
-| `admin@bimphoto.test` | SNOWDON · TEST 현장 관리자 |
-| `worker@bimphoto.test` | SNOWDON · TEST 작성자 |
-| `outsider@bimphoto.test` | OTHER 현장 작성자 (다른 현장 사람 역할) |
+| `kmn@bimphoto.test` | SNOWDON · TEST 현장 관리자 |
+| `sjko@bimphoto.test` | SNOWDON · TEST 작성자 |
+| `smkang@bimphoto.test` | OTHER 현장 작성자 (다른 현장 사람 역할) |
 
 - **Auto Confirm User를 체크**하세요. 가짜 주소라 확인 메일을 받을 수 없습니다
 - 비밀번호는 직접 정하고, **`.env.local`에만** 적습니다 (`.env.example` 참고). 채팅이나 저장소에 올리지 마세요

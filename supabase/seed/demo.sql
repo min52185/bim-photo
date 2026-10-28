@@ -4,7 +4,7 @@
 -- 먼저 할 것
 --   1. migrations/002_v2.sql 실행
 --   2. 대시보드 Authentication → Users → Add user 로 테스트 계정 3개 만들기
---      admin@bimphoto.test / worker@bimphoto.test / outsider@bimphoto.test
+--      kmn@bimphoto.test (관리자) / sjko@bimphoto.test (작성자) / smkang@bimphoto.test (다른 현장)
 --      ("Auto Confirm User" 체크, 비밀번호는 직접 정해서 .env.local 에만 적기)
 -- 그다음 SQL Editor 에 붙여넣고 Run. 여러 번 실행해도 안전합니다
 --
@@ -37,9 +37,9 @@ on conflict (site_id, name) do update set sort_order = excluded.sort_order;
 
 -- ---------- 테스트 계정의 이름과 소속 (계정이 있을 때만 연결) ----------
 with u(email, display_name) as (values
-  ('admin@bimphoto.test',    '김관리 (테스트 관리자)'),
-  ('worker@bimphoto.test',   '이현장 (테스트 작성자)'),
-  ('outsider@bimphoto.test', '박외부 (다른 현장)')
+  ('kmn@bimphoto.test',    'kmn (테스트 관리자)'),
+  ('sjko@bimphoto.test',   'sjko (테스트 작성자)'),
+  ('smkang@bimphoto.test', 'smkang (다른 현장)')
 )
 insert into public.profiles (user_id, display_name)
 select a.id, u.display_name
@@ -47,11 +47,11 @@ from u join auth.users a on lower(a.email) = u.email
 on conflict (user_id) do update set display_name = excluded.display_name;
 
 with m(email, site_code, role) as (values
-  ('admin@bimphoto.test',    'SNOWDON', 'admin'),
-  ('admin@bimphoto.test',    'TEST',    'admin'),
-  ('worker@bimphoto.test',   'SNOWDON', 'member'),
-  ('worker@bimphoto.test',   'TEST',    'member'),
-  ('outsider@bimphoto.test', 'OTHER',   'member')
+  ('kmn@bimphoto.test',    'SNOWDON', 'admin'),
+  ('kmn@bimphoto.test',    'TEST',    'admin'),
+  ('sjko@bimphoto.test',   'SNOWDON', 'member'),
+  ('sjko@bimphoto.test',   'TEST',    'member'),
+  ('smkang@bimphoto.test', 'OTHER',   'member')
 )
 insert into public.site_members (site_id, user_id, role)
 select s.id, a.id, m.role
@@ -95,8 +95,8 @@ select
   (select count(*) from public.sites where code in ('SNOWDON', 'TEST', 'OTHER'))   as 현장_3,
   (select count(*) from public.work_types)                                          as 공종_36,
   (select count(*) from auth.users
-     where lower(email) in ('admin@bimphoto.test', 'worker@bimphoto.test',
-                            'outsider@bimphoto.test'))                              as 테스트계정_3,
+     where lower(email) in ('kmn@bimphoto.test', 'sjko@bimphoto.test',
+                            'smkang@bimphoto.test'))                                as 테스트계정_3,
   (select count(*) from public.site_members)                                        as 소속_5,
   (select count(*) from public.spaces sp join public.sites s on s.id = sp.site_id
      where s.code in ('TEST', 'OTHER'))                                             as 테스트공간_4,

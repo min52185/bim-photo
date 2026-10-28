@@ -41,9 +41,9 @@ const env = loadEnv();
 const BASE = (env.SUPABASE_URL || "").replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
 const KEY = env.SUPABASE_ANON_KEY || "";
 const ACCOUNTS = {
-  admin: { email: env.TEST_ADMIN_EMAIL || "admin@bimphoto.test", password: env.TEST_ADMIN_PASSWORD },
-  worker: { email: env.TEST_WORKER_EMAIL || "worker@bimphoto.test", password: env.TEST_WORKER_PASSWORD },
-  outsider: { email: env.TEST_OUTSIDER_EMAIL || "outsider@bimphoto.test", password: env.TEST_OUTSIDER_PASSWORD },
+  admin: { email: env.TEST_ADMIN_EMAIL || "kmn@bimphoto.test", password: env.TEST_ADMIN_PASSWORD },
+  worker: { email: env.TEST_WORKER_EMAIL || "sjko@bimphoto.test", password: env.TEST_WORKER_PASSWORD },
+  outsider: { email: env.TEST_OUTSIDER_EMAIL || "smkang@bimphoto.test", password: env.TEST_OUTSIDER_PASSWORD },
 };
 
 if (!BASE || !KEY) {
@@ -260,10 +260,10 @@ await check("분류 여러 개 → 조합 이름은 고정 순서 (W-08, D-18)",
   return "시공,안전";
 });
 
-// ---------- 애드인 (로그인 안 함) ----------
-console.log("\n[Revit 애드인 — 로그인 안 하고 보기]");
+// ---------- 사진 화면 (로그인 안 함 — 3D 보기 · Revit 패널이 같이 씀, D-24) ----------
+console.log("\n[사진 화면 — 로그인 안 하고 보기]");
 
-await check("범위로 조회 — 동 · 호 (R-05)", async () => {
+await check("범위로 조회 — 동 · 호 (P-02)", async () => {
   const r = await rest(
     "photo_list?select=id,building_name,level,unit,space_name,category_key,uploader_name,thumb_path" +
       "&site_code=eq.TEST&building_code=eq.T1&unit=eq.101&order=taken_at.desc"
@@ -274,7 +274,7 @@ await check("범위로 조회 — 동 · 호 (R-05)", async () => {
   return `테스트동 101호 사진 ${r.json.length}장`;
 });
 
-await check("분류 탭 — 조합별 장수의 합 = 전체 (R-07, D-19)", async () => {
+await check("분류 탭 — 조합별 장수의 합 = 전체 (P-04, D-19)", async () => {
   const r = await rest("photo_list?select=category_key&site_code=eq.TEST");
   expect(r.ok, why(r));
   const groups = new Map();
@@ -288,7 +288,7 @@ await check("분류 탭 — 조합별 장수의 합 = 전체 (R-07, D-19)", asyn
   return `${tabs.join(" · ")} = 전체 ${r.json.length}`;
 });
 
-await check("썸네일을 키 없이 열기 (R-08)", async () => {
+await check("썸네일을 키 없이 열기 (P-05)", async () => {
   const r = await publicFile(paths(s.TEST, s.id1).thumb_path);
   expect(r.ok && r.buf.equals(jpg), why(r));
   return `${r.headers.get("content-type")}, ${r.buf.length} bytes`;
