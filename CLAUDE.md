@@ -4,7 +4,7 @@
 
 ## 프로젝트
 
-현장 작성자가 로그인한 웹에서 QR을 찍고 사진을 올리면, Revit 2026 애드인에서 그 공간을 클릭해 사진을 보는 시스템. 시스템설계 과목 팀 프로젝트.
+현장 작성자가 로그인한 웹에서 QR을 찍고 사진을 올리면, Revit 2026 애드인이나 사이트의 3D 보기(Autodesk 뷰어)에서 그 공간을 클릭해 사진을 보는 시스템. 시스템설계 과목 팀 프로젝트.
 
 - 개요: `docs/overview.md`
 - 요구사항 (번호 W- · A- · R- · S- · Q- · N-): `docs/requirements.md`
@@ -12,14 +12,14 @@
 - 결정과 이유: `docs/decisions.md`
 - 진행 상황: `docs/roadmap.md`
 
-**설계와 서버 SQL(`supabase/migrations/002_v2.sql`)은 v2, 애드인(`revit-addin/`)은 아직 v1**입니다. v1은 방 번호 하나로 구분했고, v2는 현장 › 동 › 층 › 호 › 공간으로 구분합니다. 애드인은 roadmap 8 · 11단계에서 바꿉니다.
+**설계와 서버 SQL(`supabase/migrations/002_v2.sql`)은 v2, 애드인(`revit-addin/`)은 아직 v1**입니다. v1은 방 번호 하나로 구분했고, v2는 현장 › 동 › 층 › 호 › 공간으로 구분합니다. 애드인은 roadmap 8 · 13단계에서 바꿉니다.
 
 - SQL을 고치면 실제 PostgreSQL로 검증하고 나서 사용자에게 SQL Editor 실행을 안내합니다. `001_init.sql`은 기록용이라 수정하지 않습니다
 - 연결 테스트는 `TEST` 현장에서만 합니다. 시연 현장 `SNOWDON`에 테스트 데이터를 쓰지 않습니다
 
 ## 구조
 
-- `web/` — Next.js 현장 웹 · 관리자 웹. 모바일 우선
+- `web/` — Next.js 현장 웹(모바일 우선) · 관리자 웹 · 사진 화면 · 3D 보기(노트북)
 - `revit-addin/` — C# / .NET 8 / Revit 2026 API 애드인
 - `supabase/` — DB · Storage 설정 SQL, 시드, 연결 테스트
 - `tools/` — Dynamo 스크립트 (선택사항)
@@ -33,8 +33,10 @@
 - **사진 업로드는 로그인한 현장 구성원만** 합니다. 사진 기록 수정 · 삭제, 파일 덮어쓰기 · 삭제는 누구도 못 하게 둡니다 (D-09, D-15)
 - **분류는 시공 → 안전 → 품질 순서 고정**, 여러 개 선택, 최소 1개. 분류별 보기는 조합별 탭이고 합은 전체와 같아야 합니다 (D-18, D-19)
 - 사람이 입력하는 것은 **분류 · 공종 · 메모뿐**입니다. 위치 · 작성자 · 현장 · 시간은 자동입니다 (D-17)
-- 비밀키(`.env*`, Supabase service_role · secret 키)와 `.rvt` 파일은 커밋하지 않습니다
-- 웹 브라우저와 애드인에는 Supabase **공개 키(anon / publishable)만** 씁니다
+- **사진 화면은 웹에 하나만** 둡니다. 3D 보기의 옆 패널과 Revit 패널이 같은 화면을 주소(`/photos/...`)로 띄웁니다. 사진 목록 · 분류 탭을 애드인(WPF)에 따로 만들지 않습니다 (D-24)
+- 비밀키(`.env*`, Supabase service_role · secret 키, Autodesk `APS_CLIENT_SECRET`)와 `.rvt` 파일은 커밋하지 않습니다
+- 웹 브라우저와 애드인에는 Supabase **공개 키(anon / publishable)만** 씁니다. Autodesk 비밀키는 웹 서버 쪽 코드에서만 읽고, 브라우저에는 보기 전용 토큰만 줍니다 (D-23)
+- 공유가 제한된 도면(파일 이름에 "공유X" 등)은 Autodesk에 올리지 않습니다
 - Revit 2024 이전(.NET Framework 4.8) 기준 예제를 그대로 쓰지 않습니다. 이 프로젝트는 Revit 2026 / .NET 8입니다
 - 선택 감지는 `Idling` 이벤트가 아니라 `SelectionChanged`(Revit 2023+)를 씁니다
 
