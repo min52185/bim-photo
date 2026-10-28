@@ -9,7 +9,7 @@
 - 개요: `docs/overview.md`
 - 결정과 이유: `docs/decisions.md`
 - 진행 상황: `docs/roadmap.md`
-- 데이터 형식: `docs/data-model.md` (3단계에서 작성)
+- 데이터 형식: `docs/data-model.md` 
 
 ## 구조
 

@@ -90,7 +90,7 @@ C:\Program Files\Autodesk\Revit 2026\Samples\Snowdon Towers Sample Architectural
 
 - **비밀키는 커밋하지 않습니다.** Supabase 키는 각자 `.env.local`에 두고, 저장소에는 빈 양식(`.env.example`)만 올립니다
 - **`.rvt` 파일은 커밋하지 않습니다.** 용량이 크고 바이너리라 Git으로 관리하기 어렵습니다
-- **데이터 형식을 바꿀 땐 문서부터 고칩니다.** `docs/data-model.md`(3단계에서 작성)를 먼저 수정하고 웹·애드인을 맞춥니다. 웹과 애드인이 같은 형식을 쓰기 때문입니다
+- **데이터 형식을 바꿀 땐 문서부터 고칩니다.** `docs/data-model.md`를 먼저 수정하고 웹·애드인을 맞춥니다. 웹과 애드인이 같은 형식을 쓰기 때문입니다
 - 작업은 브랜치에서 하고 `main`에 합칩니다. 예: `web/upload-page`, `addin/dock-panel`
 - 새로 내린 결정은 [결정 기록](docs/decisions.md)에 추가합니다
 

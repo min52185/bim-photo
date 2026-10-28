@@ -6,11 +6,11 @@
 
 - [x] **1. 저장소 · 폴더 구조 · 문서**
   - 완료 기준: 조원이 README만 보고 전체 구조를 이해할 수 있다
-- [ ] **2. 모델 확정 · 방 목록 추출** — 담당:
+- [x] **2. 모델 확정 · 방 목록 추출** — 담당:
   - Snowdon Towers를 열고 Room 일람표 생성 (`View → Schedules → Schedule/Quantities → Rooms`, 필드: Number · Name · Level · Area)
   - `File → Export → Reports → Schedule`로 내보내 `supabase/seed/rooms.csv`로 저장 (구분자는 쉼표)
   - 완료 기준: 방 번호 · 이름 · 층이 담긴 CSV. Room이 없으면 `tools/dynamo` 또는 직접 배치로 해결
-- [ ] **3. 데이터 형식 확정** (`docs/data-model.md`) — 담당:
+- [x] **3. 데이터 형식 확정** (`docs/data-model.md`) — 담당:
   - rooms · photos 테이블, 사진 저장 경로, QR 주소 형식
   - 완료 기준: 웹 · 애드인 담당이 이 문서만 보고 작업할 수 있다
 - [ ] **4. Supabase 설정** — 담당:
