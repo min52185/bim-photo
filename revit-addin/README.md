@@ -1,29 +1,87 @@
 # revit-addin — Revit 2026 애드인
 
-Revit에서 방을 클릭하면 그 방 사진을 우측 패널에 보여줍니다. 모델은 수정하지 않습니다 (결정 D-05).
+Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍니다. 모델은 수정하지 않습니다 (결정 D-05).
+
+**현재 상태 (5단계)** — 방을 클릭하면 패널에 **방 번호 · 이름 · 층**이 뜹니다.
+
+**설계 v2에서 추가할 것** ([진행 상황](../docs/roadmap.md))
+
+- 8단계: 프로젝트 번호로 현장 판별, Room 파라미터 `현장사진_동` · `현장사진_호` · `현장사진_공간종류` 읽기, 경로 표시(현장 › 동 › 층 › 호 › 공간), 공간 목록 내보내기 (R-02 · R-03 · R-04 · R-11 · R-12)
+- 11단계: 범위 · 걸러 보기 · 분류 탭 · 사진 목록 · 크게 보기 · 캐시 (R-05 ~ R-10)
+- 애드인은 v2에서도 모델과 서버 모두 **읽기만** 합니다 (결정 D-05, D-20)
 
 ## 필요한 것
 
 - Revit 2026
 - Visual Studio 2022 + `.NET 데스크톱 개발` 워크로드
-- .NET 8 SDK — 터미널에서 `dotnet --list-sdks` 입력 시 `8.x`가 보여야 함
+- .NET SDK 8 이상 — 터미널에서 `dotnet --list-sdks` 입력 시 `8.x` 또는 `9.x`가 보이면 됨. 애드인은 SDK 버전과 상관없이 `net8.0-windows`로 빌드합니다
 
-## 구성 계획
+## 빌드하고 Revit에 등록하기
 
-| 부분 | 역할 |
+1. **Revit을 끈 상태에서** 빌드합니다
+   ```
+   cd revit-addin
+   dotnet build BimPhoto.sln
+   ```
+   Visual Studio에서 `BimPhoto.sln`을 열고 `빌드`해도 됩니다
+2. 빌드가 끝나면 Revit 애드인 목록에 자동 등록됩니다
+   - 위치: `%APPDATA%\Autodesk\Revit\Addins\2026\BimPhoto.addin`
+   - 이 파일은 각자 컴퓨터의 빌드 결과 DLL을 가리킵니다. 저장소에는 올라가지 않습니다
+   - 자동 등록을 끄려면 `dotnet build -p:RegisterAddin=false`
+3. Revit 2026을 켭니다. 처음 한 번 **보안 경고**가 뜨면 `항상 로드(Always Load)`를 누릅니다
+
+> Revit이 켜져 있으면 DLL이 잠겨서 다시 빌드할 수 없습니다. 코드를 고칠 때마다 **Revit 끄기 → 빌드 → Revit 켜기** 순서로 합니다.
+
+## Revit에서 확인하기
+
+1. Snowdon Towers를 엽니다
+2. 오른쪽에 **BIM 현장사진** 패널이 보입니다. 안 보이면 리본 **BIM 사진** 탭 → `사진 패널`
+3. 평면도나 3D 뷰에서 클릭해봅니다
+
+| 클릭한 것 | 패널에 뜨는 것 |
 |---|---|
-| `IExternalApplication` | Revit 시작 시 도킹 패널 등록, 선택 이벤트 구독 |
-| `IDockablePaneProvider` | WPF 패널 — 사진 목록 |
-| `SelectionChanged` 핸들러 | 선택 → 방 판별 → 서버 조회 → 패널 갱신 |
-| 방 판별 | Room 직접 선택 / 다른 요소는 위치로 `GetRoomAtPoint` / "위치 찍기" 버튼 (결정 D-07) |
-| 캐시 | 받은 썸네일을 로컬 임시 폴더에 저장 |
+| 방 (가운데 X 표시 또는 방 태그) | 그 방 — "방을 직접 선택" |
+| 문 · 창 · 가구 | 그 요소가 속한 방, 문이면 반대쪽 방도 |
+| 벽 | 벽에 붙은 방, 반대쪽 방도 |
+| 기둥 등 그 밖의 요소 | 요소 위치의 방 |
+| `위치 찍기` 버튼 → 바닥 클릭 | 찍은 지점의 방 |
+
+빈 곳을 눌러 선택이 풀려도 마지막으로 찾은 방은 그대로 보입니다. 패널 맨 아래 회색 글씨는 무엇을 선택했는지 보여주는 확인용입니다.
+
+**바닥을 그냥 클릭하는 건 정확하지 않습니다.** 한 층 바닥이 통째로 하나의 요소인 경우가 많아, 바닥 전체의 가운데 방이 잡힐 수 있습니다. 바닥 위 특정 위치를 원하면 `위치 찍기`를 쓰세요.
+
+## 파일 구성
+
+| 파일 | 역할 |
+|---|---|
+| `BimPhoto/App.cs` | Revit 시작 시 패널 · 리본 등록, 선택이 바뀌면 방을 찾아 패널 갱신 (`SelectionChanged`, 결정 D-06) |
+| `BimPhoto/RoomResolver.cs` | 무엇을 선택하든 방 찾기 (결정 D-07) |
+| `BimPhoto/PhotoPane.xaml(.cs)` | 오른쪽 패널 화면. 7단계에서 사진 목록이 여기에 붙음 |
+| `BimPhoto/Commands.cs` | 리본 버튼 `사진 패널` · `위치 찍기`, 패널 버튼용 ExternalEvent |
+| `BimPhoto/BimPhoto.addin.template` | Revit 등록 파일 양식. 빌드 시 DLL 경로가 채워짐 |
+| `BimPhoto/BimPhoto.csproj` | 빌드 설정. Revit API 참조, 자동 등록 |
+
+모든 명령은 `TransactionMode.ReadOnly`입니다. 모델을 바꾸는 코드(트랜잭션)를 추가하지 마세요.
+
+## 등록 해제
+
+`%APPDATA%\Autodesk\Revit\Addins\2026\BimPhoto.addin` 파일을 지우면 다음에 Revit을 켤 때부터 로드되지 않습니다.
 
 ## 주의
 
 - 인터넷의 Revit API 예제는 대부분 Revit 2024 이전(.NET Framework 4.8) 기준입니다. 그대로 쓰면 빌드되지 않습니다
-- 선택 감지는 `Idling`이 아니라 `SelectionChanged`를 씁니다 (결정 D-06)
 - 방 식별 키는 `Room.Number`입니다
+- `Room.Name`은 "이름 번호"를 합친 값을 돌려줍니다. 이름만 필요하면 `ROOM_NAME` 파라미터를 읽습니다
+- 바닥 높이의 점은 방 부피 밖으로 판정될 수 있어, 방을 찾을 때 점을 30cm 위로 띄웁니다
 
-## 현재 상태
+## 확인된 빌드 환경 (2026-10-28)
 
-아직 프로젝트를 만들지 않았습니다. 5단계에서 "방을 누르면 번호가 뜬다"까지 먼저 만듭니다.
+| 항목 | 확인 결과 |
+|---|---|
+| Revit 2026이 쓰는 .NET | `net8.0` (Microsoft.WindowsDesktop.App 8.0) |
+| 빌드 대상 | `net8.0-windows`, `UseWPF`, `x64` |
+| SDK | 9.0.320 으로 `net8.0-windows` 빌드 성공 |
+| 참조 | `RevitAPI.dll`, `RevitAPIUI.dll` — `C:\Program Files\Autodesk\Revit 2026\` 폴더, `Private=false` (복사하지 않음) |
+| 컴파일로 존재 확인한 API | `UIControlledApplication.SelectionChanged`, `SelectionChangedEventArgs.GetSelectedElements()` · `GetDocument()`, `RegisterDockablePane`, `IDockablePaneProvider`, `Room.Number`, `Document.GetRoomAtPoint`, `FamilyInstance.Room` · `ToRoom` · `FromRoom`, `Selection.PickObject(PointOnElement)` |
+
+Revit DLL이 참조하는 `System.Drawing` · `Microsoft.VisualBasic` 버전이 .NET 8과 달라 `MSB3277` 경고가 납니다. 실행에는 영향이 없어 `BimPhoto.csproj`에서 메시지로 낮춰 두었습니다.
