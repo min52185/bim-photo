@@ -23,7 +23,7 @@ function readEnvFile() {
   return env;
 }
 const fileEnv = readEnvFile();
-const envOf = (name) => process.env[name] || fileEnv[name] || "";
+export const envOf = (name) => process.env[name] || fileEnv[name] || "";
 
 export function credentials() {
   const id = envOf("APS_CLIENT_ID");

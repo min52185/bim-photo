@@ -4,7 +4,8 @@
 
 | 파일 | 하는 일 |
 |---|---|
-| `upload-model.mjs` | .rvt를 Autodesk 저장소에 올리고 3D로 변환 (Room이 들어가도록 master view 켬). V-05 시험판 |
+| `upload-model.mjs` | .rvt를 Autodesk 저장소에 올리고 3D로 변환 (Room이 들어가도록 master view 켬). `--register`이면 서버 `models`에도 등록해 웹 3D 보기에 연결 (V-05) |
+| `supabase.mjs` | `--register`가 쓰는 서버 호출 — 현장 관리자 본인 로그인으로 `models` 추가 · 상태 갱신 (비밀키 없음) |
 | `check-model.mjs` | 변환 결과에 **층 정보**와 **Room 속성**(번호 · `현장사진_동 · 호 · 공간종류`)이 있는지 확인 |
 | `serve.mjs` + `viewer-check.html` | 내 컴퓨터에서 뷰어를 띄워 층 고르기 · 방 클릭 · 색칠을 눈으로 확인 |
 | `aps.mjs` | 공용 (토큰, API 호출) |
@@ -40,6 +41,19 @@ node tools/aps/upload-model.mjs "C:\Users\...\BIM모델\SnowdonTowers_BIMPhoto.r
 
 - 파일은 Autodesk 클라우드에 저장됩니다. **공유가 제한된 도면은 올리지 않습니다** (파일 이름에 "공유X"가 있으면 스크립트가 거부)
 - 모델을 고치면 다시 실행합니다. 같은 이름이면 덮어씁니다
+
+### 웹 3D 보기에 연결하기 — `--register`
+
+```
+node tools/aps/upload-model.mjs "C:\Users\...\BIM모델\SnowdonTowers_BIMPhoto.rvt" --site SNOWDON --building 101 --register
+```
+
+관리자 웹의 **모델 올리기**(V-07)와 같은 일을 스크립트로 합니다 ([데이터 형식 15장](../../docs/data-model.md#15-모델-올리기--공간-자동-등록-결정-d-28)).
+
+1. 현장 관리자로 로그인합니다 — `.env.local`의 `ADMIN_EMAIL` · `ADMIN_PASSWORD`, 없으면 `TEST_ADMIN_*`
+2. `models`에 한 줄을 넣습니다 (`uploading`). 관리자인지와 하루 3번 한도는 서버가 검사합니다
+3. 파일 이름을 서버 규칙대로 `{site_id}_{model_id}.rvt`로 올리고 변환을 요청합니다 → `translating`, 진행률 갱신
+4. 변환이 끝나면 `ready` + 그 현장의 3D 모델로 정합니다. 이전 모델은 서버가 자동으로 내립니다. 실패하면 `failed`와 이유가 남습니다
 
 ## 3. 확인하기
 

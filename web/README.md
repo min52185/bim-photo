@@ -80,6 +80,9 @@ npm run dev
 | `src/lib/site-origin.ts` | 초대 링크 · QR에 넣을 사이트 주소 (`SITE_URL`, 없으면 지금 주소) |
 | `src/components/admin-shell.tsx` | 관리자 화면 틀 — 관리자가 아니면 안내만 |
 | `src/lib/categories.ts` | 분류 탭 규칙 (조합별 탭, 합 = 전체, 접힌 묶음 — 데이터 형식 5장) |
+| `src/lib/aps.ts` | Autodesk 보기 전용 토큰 받기 (서버 전용, `APS_CLIENT_SECRET`은 여기서만) |
+| `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (섞인 사진 포함, D-29) · 옆 패널 주소 |
+| `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
 | `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |
 | `src/app/(site)/` | 위쪽 줄이 있는 일반 화면 묶음. 괄호 폴더라 주소에는 안 나타남 |
 | `src/app/photos/[site]/` | 사진 화면. Revit 패널에 들어가야 해서 `(site)` 밖에 두고, `embed=1`이 아닐 때만 위쪽 줄을 그림 |
@@ -101,7 +104,8 @@ npm run dev
 | `/admin/{현장}/qr` | QR 출력 — 동 · 층 · 호로 골라 인쇄 (A-02) | 필요 · 관리자 | **동작** (10단계) |
 | `/invite/{token}` | 초대 받기 (A-03). 로그인 전에도 내용을 보여줌 | | **동작** (10단계) |
 | `/photos/{현장}` | 사진 화면 (P-01 ~ P-07) — Revit 패널 · 3D 옆 패널 | 필요 | **동작** (11단계) |
-| `/view/{현장}` | 웹 3D 보기 (V-) | 필요 | 자리만 (12단계) |
+| `/view/{현장}` | 웹 3D 보기 — 층 고르기 · 방 누르기 · 옆 패널 사진 화면 · 볼 사진 고르기 · 색칠 (V-01 ~ V-04, V-09) | 필요 | **동작** (12단계) |
+| `/api/aps/token` | 3D 보기용 Autodesk 보기 전용 토큰 (V-06). 비밀키는 서버에만 | 필요 | **동작** (12단계) |
 
 ### Next.js 16에서 주의할 것
 
