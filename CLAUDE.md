@@ -40,6 +40,7 @@
 - 웹 브라우저와 애드인에는 Supabase **공개 키(anon / publishable)만** 씁니다. 사이트 서버 코드도 Supabase 비밀키 없이 요청한 사람의 로그인으로 부릅니다. Autodesk 비밀키는 웹 서버 쪽 코드에서만 읽고, 브라우저에는 보기 전용 토큰과 올리기용 서명 주소만 줍니다 (D-23, D-28)
 - 공유가 제한된 도면(파일 이름에 "공유X" 등)은 Autodesk에 올리지 않습니다
 - Revit 2024 이전(.NET Framework 4.8) 기준 예제를 그대로 쓰지 않습니다. 이 프로젝트는 Revit 2026 / .NET 8입니다
+- `web/`은 **Next.js 16**입니다. 코드를 쓰기 전에 `web/AGENTS.md` 안내대로 `web/node_modules/next/dist/docs/`를 확인합니다. 미들웨어 대신 `src/proxy.ts`, Cache Components가 켜져 있어 쿠키(로그인)를 읽는 컴포넌트는 `<Suspense>` 안에 둡니다 (`web/README.md`)
 - 선택 감지는 `Idling` 이벤트가 아니라 `SelectionChanged`(Revit 2023+)를 씁니다
 
 ## 작성 규칙

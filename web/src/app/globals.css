@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* 한글이 잘 보이는 시스템 글꼴 — 폰(현장 웹)에서 따로 내려받지 않음 */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui,
+    sans-serif;
+  --color-brand: #1d4ed8;
+  --color-brand-soft: #dbeafe;
+}
+
+body {
+  @apply bg-white text-slate-900 antialiased;
+  word-break: keep-all;
+}
