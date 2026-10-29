@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
-import { Planned } from "@/components/planned";
+import { Suspense } from "react";
+import { QrLanding } from "./qr-landing";
 
 export const metadata: Metadata = { title: "QR" };
 
-// QR 주소 /q/{code} — 폰 기본 카메라로 찍었을 때 열림 (W-05, 데이터 형식 6장)
-export default function QrPage() {
+// QR 주소 /q/{code} — 폰 기본 카메라로 찍었을 때 열린다 (W-05, 데이터 형식 6장).
+// 로그인 안 했으면 src/proxy.ts 가 로그인 화면을 거쳐 이 주소로 돌려보낸다. 위치를 정하고 사진 올리기로 간다
+export default function QrPage({ params }: PageProps<"/q/[code]">) {
   return (
-    <Planned title="QR로 위치 정하기" step="9" requirements="W-04, W-05">
-      <p>로그인을 거쳐 이 QR이 가리키는 공간을 현재 위치로 정하고, 사진 올리기 화면으로 이어갑니다.</p>
-      <p>다른 현장 · 없는 · 떼어낸 QR이면 이유와 함께 거부합니다.</p>
-    </Planned>
+    <div className="mx-auto w-full max-w-md px-4 py-10">
+      <Suspense fallback={<p className="text-slate-500">QR을 확인하는 중…</p>}>
+        {params.then(({ code }) => (
+          <QrLanding code={code} />
+        ))}
+      </Suspense>
+    </div>
   );
 }

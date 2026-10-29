@@ -80,6 +80,9 @@ npm run dev
 | `src/lib/site-origin.ts` | 초대 링크 · QR에 넣을 사이트 주소 (`SITE_URL`, 없으면 지금 주소) |
 | `src/components/admin-shell.tsx` | 관리자 화면 틀 — 관리자가 아니면 안내만 |
 | `src/lib/categories.ts` | 분류 탭 규칙 (조합별 탭, 합 = 전체, 접힌 묶음 — 데이터 형식 5장) |
+| `src/lib/field-location.ts` | 현장 웹의 현재 위치(폰에 저장, 30분) · QR 내용 해석 · QR로 위치 찾기 · 최근 공종 |
+| `src/lib/board.ts` | 보드판 합성 · 표시용(1920) · 썸네일(400) 만들기. 원본에는 그리지 않음 (D-09) |
+| `src/app/(site)/field/` | 사진 올리기 화면(`field-app.tsx`) · 화면 안 QR 찍기(`qr-scanner.tsx`, `@zxing/browser`) |
 | `src/lib/aps.ts` | Autodesk 보기 전용 토큰 받기 (서버 전용, `APS_CLIENT_SECRET`은 여기서만) |
 | `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (섞인 사진 포함, D-29) · 옆 패널 주소 |
 | `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
@@ -97,8 +100,9 @@ npm run dev
 | `/pricing` | 요금제 (C-04) | | 자리만 (14단계) |
 | `/sites` | 내 현장 — 소속 현장 · 역할, 화면 바로가기 | 필요 | **동작** |
 | `/sites/new` | 새 현장 만들기 (C-03) | 필요 | **동작** (10단계) |
-| `/field` | 현장 웹 — 사진 올리기 (W-) | 필요 | 자리만 (9단계) |
-| `/q/{code}` | QR 주소 (W-05) | 필요 | 자리만 (9단계) |
+| `/field` | 현장 웹 — 현장 결정 · QR 찍기 · 위치 30분 · 촬영 · 분류 · 공종 · 메모 · 보드판 · 확인 · 3종 업로드 · 연속 촬영 (W-02 ~ W-15) | 필요 | **동작** (9단계) |
+| `/q/{code}` | QR 주소 — 폰 기본 카메라로 찍으면 로그인 뒤 같은 위치로 (W-05) | 필요 | **동작** (9단계) |
+| `/manifest.webmanifest` · `/icon` · `/apple-icon` | 홈 화면에 추가 (W-16). 아이콘을 열면 `/field` | | **동작** (9단계) |
 | `/admin/{현장}` | 관리자 웹 — 구성원 · 초대 링크 (A-03) | 필요 · 관리자 | **동작** (10단계) |
 | `/admin/{현장}/spaces` | 공간 등록 — 공간 목록 파일 → 미리보기 → 등록 (A-01). 12단계에 모델 올리기 · 자동 등록 추가 | 필요 · 관리자 | **동작** (10단계) |
 | `/admin/{현장}/qr` | QR 출력 — 동 · 층 · 호로 골라 인쇄 (A-02) | 필요 · 관리자 | **동작** (10단계) |

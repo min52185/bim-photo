@@ -1,0 +1,439 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { loadImage, renderWithBoard, type Board } from "@/lib/board";
+import { SINGLE_CATEGORIES } from "@/lib/categories";
+import {
+  LOCATION_KEY,
+  LOCATION_TTL_MS,
+  SITE_KEY,
+  codeFromQr,
+  loadRecentWork,
+  rememberWork,
+  resolveTag,
+  saveLocation,
+  saveSiteId,
+  type FieldLocation,
+} from "@/lib/field-location";
+import { createClient } from "@/lib/supabase/client";
+import { QrScanner } from "./qr-scanner";
+
+export type FieldSite = { id: string; code: string; name: string };
+
+type Category = (typeof SINGLE_CATEGORIES)[number];
+type Shot = { file: File; takenAt: Date };
+type Pending = { id: string; original: Blob; display: Blob; thumb: Blob; takenAt: Date };
+
+// ---------- 이 폰에 저장한 값 (현장 · 위치) — 서버 화면과 어긋나지 않게 useSyncExternalStore 로 읽는다 ----------
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+function subscribeStore(cb: () => void) {
+  listeners.add(cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+const readRaw = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+function useStored<T>(key: string): T | null {
+  const raw = useSyncExternalStore(subscribeStore, () => readRaw(key), () => null);
+  return useMemo(() => (raw ? (JSON.parse(raw) as T) : null), [raw]);
+}
+// 경과 시간 표시용 시계 (15초마다)
+const subscribeTick = (cb: () => void) => {
+  const t = setInterval(cb, 15_000);
+  return () => clearInterval(t);
+};
+const tick = () => Math.floor(Date.now() / 15_000) * 15_000;
+
+const WORK_DIRECT = "__direct__";
+
+/** 현장 웹 (W-02 ~ W-15). 화면 위에 현장 · 위치를 크게, 아래로 촬영 → 분류 · 공종 · 메모 → 올리기 */
+export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string }) {
+  // 현장 결정 (W-02): 하나면 자동, 여럿이면 고른 것을 기억
+  const storedSite = useStored<string>(SITE_KEY);
+  const site = sites.find((s) => s.id === storedSite) ?? (sites.length === 1 ? sites[0] : null);
+
+  // 현재 위치 (W-04, W-06): 이 현장의 것이고 30분이 지나지 않았을 때만
+  const now = useSyncExternalStore(subscribeTick, tick, () => 0);
+  const stored = useStored<FieldLocation>(LOCATION_KEY);
+  const expired = Boolean(stored && now && now - stored.scannedAt > LOCATION_TTL_MS);
+  const location = stored && site && stored.siteId === site.id && !expired ? stored : null;
+
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState("");
+  const [shot, setShot] = useState<Shot | null>(null);
+  const [preview, setPreview] = useState("");
+  const [cats, setCats] = useState<Category[]>([]);
+  const [workTypes, setWorkTypes] = useState<string[]>([]);
+  const [work, setWork] = useState("");
+  const [workDirect, setWorkDirect] = useState(false);
+  const [note, setNote] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "uploading" | "error">("idle");
+  const [uploadError, setUploadError] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [done, setDone] = useState(0);
+  const [toast, setToast] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  function chooseSite(id: string) {
+    saveSiteId(id);
+    notify();
+  }
+
+  // 현장 공종 목록 (W-09) — 최근 쓴 것이 위에
+  useEffect(() => {
+    if (!site) return;
+    createClient()
+      .from("work_types")
+      .select("name")
+      .eq("site_id", site.id)
+      .order("sort_order")
+      .then(({ data }) => {
+        const list = (data ?? []).map((w) => w.name as string);
+        const recent = loadRecentWork(site.id);
+        setWorkTypes([...recent.filter((w) => list.includes(w)), ...list.filter((w) => !recent.includes(w))]);
+      });
+  }, [site]);
+
+  const board: Board | null = useMemo(
+    () =>
+      site && location && shot
+        ? {
+            siteName: site.name,
+            location: location.label,
+            categories: SINGLE_CATEGORIES.filter((c) => cats.includes(c)).join(" · ") || "(분류를 고르세요)",
+            workType: work || "(공종을 고르세요)",
+            note,
+            takenAt: shot.takenAt,
+            author,
+          }
+        : null,
+    [site, location, shot, cats, work, note, author],
+  );
+
+  // 보드판 미리보기 (W-12) — 입력이 멈추면 다시 그린다
+  useEffect(() => {
+    if (!shot || !board) return;
+    let url = "";
+    const t = setTimeout(async () => {
+      setPending(null); // 보드판 내용이 바뀌면 다시 시도용 파일도 새로 만든다
+      const img = await loadImage(shot.file);
+      url = URL.createObjectURL(await renderWithBoard(img, 1280, board));
+      setPreview(url);
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [shot, board]);
+
+  const onQrText = useCallback(
+    async (text: string) => {
+      setScanning(false);
+      setScanError("");
+      const code = codeFromQr(text);
+      if (!code) {
+        setScanError("이 서비스의 QR이 아닙니다");
+        return;
+      }
+      const r = await resolveTag(createClient(), code);
+      if (!r.ok) {
+        setScanError(r.reason);
+        return;
+      }
+      if (site && r.location.siteId !== site.id) {
+        setScanError(`지금 고른 현장(${site.name})의 QR이 아닙니다. ${r.siteName} 현장의 QR입니다`);
+        return;
+      }
+      saveLocation(r.location);
+      notify();
+    },
+    [site],
+  );
+
+  function onShot(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPending(null);
+    setPreview("");
+    setShot({ file, takenAt: new Date() }); // 촬영 시각 — 폰 시계 (W-11)
+  }
+
+  const ready = Boolean(site && location && shot && cats.length > 0 && work.trim());
+
+  async function upload() {
+    if (!site || !location || !shot || !board) return;
+    setConfirming(false);
+    setPhase("uploading");
+    setUploadError("");
+    try {
+      // 다시 시도할 때는 같은 사진 id · 파일을 그대로 쓴다 (이미 올라간 파일은 건너뜀)
+      let p = pending;
+      if (!p) {
+        const img = await loadImage(shot.file);
+        p = {
+          id: crypto.randomUUID(),
+          original: shot.file, // 원본은 촬영 그대로 (D-09)
+          display: await renderWithBoard(img, 1920, board),
+          thumb: await renderWithBoard(img, 400, board),
+          takenAt: shot.takenAt,
+        };
+        setPending(p);
+      }
+      const supabase = createClient();
+      const path = (kind: string) => `${kind}/${site.id}/${p.id}.jpg`; // 데이터 형식 3장
+      for (const [kind, blob] of [
+        ["original", p.original],
+        ["display", p.display],
+        ["thumb", p.thumb],
+      ] as const) {
+        const { error } = await supabase.storage
+          .from("photos")
+          .upload(path(kind), blob, { contentType: blob.type || "image/jpeg", upsert: false });
+        if (error && !/exists|duplicate/i.test(error.message)) throw new Error(`${kind} 파일: ${error.message}`);
+      }
+      const { error } = await supabase.from("photos").insert({
+        id: p.id,
+        site_id: site.id,
+        space_id: location.spaceId,
+        tag_id: location.tagId,
+        taken_at: p.takenAt.toISOString(),
+        is_construction: cats.includes("시공"),
+        is_safety: cats.includes("안전"),
+        is_quality: cats.includes("품질"),
+        work_type: work.trim(),
+        note: note.trim() || null,
+        original_path: path("original"),
+        display_path: path("display"),
+        thumb_path: path("thumb"),
+      });
+      if (error && error.code !== "23505") throw new Error(error.message); // 23505: 다시 시도 중 이미 저장됨
+
+      // 연속 촬영 (W-15) — 위치 · 분류 · 공종은 그대로, 사진 · 메모만 비운다
+      rememberWork(site.id, work.trim());
+      setDone((n) => n + 1);
+      setToast(`올렸습니다 — ${location.label}`);
+      setTimeout(() => setToast(""), 3000);
+      setShot(null);
+      setPreview("");
+      setNote("");
+      setPending(null);
+      setPhase("idle");
+    } catch (e) {
+      setUploadError((e as Error).message);
+      setPhase("error");
+    }
+  }
+
+  const minutes = location && now ? Math.max(0, Math.floor((now - location.scannedAt) / 60_000)) : 0;
+
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-4 pb-28">
+      {/* 현장 (W-02) */}
+      {sites.length > 1 ? (
+        <select
+          value={site?.id ?? ""}
+          onChange={(e) => chooseSite(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2.5 font-semibold"
+        >
+          <option value="" disabled>
+            현장을 고르세요
+          </option>
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <p className="font-semibold">{sites[0].name}</p>
+      )}
+
+      {/* 위치 (W-04, W-06) */}
+      {site && (
+        <section className={`rounded-2xl p-4 ${location ? "bg-brand text-white" : "border-2 border-dashed border-slate-300"}`}>
+          {location ? (
+            <>
+              <p className="text-xs opacity-80">현재 위치 · {minutes === 0 ? "방금" : `${minutes}분 전`} 스캔</p>
+              <p className="mt-1 text-2xl font-bold leading-snug">📍 {location.label}</p>
+              <button type="button" onClick={() => setScanning(true)} className="mt-3 rounded-lg bg-white/20 px-3 py-1.5 text-sm">
+                QR 다시 찍기
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mb-3 text-slate-600">
+                {expired ? "30분이 지나 위치가 풀렸습니다. 공간 입구의 QR을 다시 찍으세요" : "공간 입구의 QR을 찍어 위치를 정하세요"}
+              </p>
+              <button type="button" onClick={() => setScanning(true)} className="w-full rounded-xl bg-brand py-4 text-lg font-bold text-white">
+                QR 찍기
+              </button>
+            </>
+          )}
+          {scanError && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{scanError}</p>}
+        </section>
+      )}
+
+      {/* 촬영 (W-07) */}
+      {location && (
+        <section className="flex flex-col gap-3">
+          <input ref={fileInput} type="file" accept="image/*" capture="environment" onChange={onShot} className="hidden" />
+          {shot ? (
+            <div className="flex flex-col gap-2">
+              {preview ? (
+                // eslint-disable-next-line @next/next/no-img-element -- 폰에서 방금 만든 미리보기(blob:)라 최적화 대상이 아니다
+                <img src={preview} alt="보드판 미리보기" className="w-full rounded-xl border border-slate-200" />
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-slate-100 text-sm text-slate-500">
+                  보드판을 그리는 중…
+                </div>
+              )}
+              <button type="button" onClick={() => fileInput.current?.click()} className="text-sm text-slate-600 underline">
+                다시 찍기
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              className="rounded-2xl bg-slate-900 py-6 text-lg font-bold text-white"
+            >
+              📷 사진 찍기
+            </button>
+          )}
+
+          {/* 분류 (W-08) — 여러 개, 최소 1개, 항상 시공 → 안전 → 품질 */}
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">분류</p>
+            <div className="grid grid-cols-3 gap-2">
+              {SINGLE_CATEGORIES.map((c) => {
+                const on = cats.includes(c);
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCats(on ? cats.filter((x) => x !== c) : [...cats, c])}
+                    className={`rounded-xl border-2 py-3 text-lg font-bold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 공종 (W-09) — 목록에서 고르거나 직접. 비울 수 없다 */}
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">공종</p>
+            <select
+              value={workDirect ? WORK_DIRECT : work}
+              onChange={(e) => {
+                const v = e.target.value;
+                setWorkDirect(v === WORK_DIRECT);
+                setWork(v === WORK_DIRECT ? "" : v);
+              }}
+              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+            >
+              <option value="">공종을 고르세요</option>
+              {workTypes.map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
+              ))}
+              <option value={WORK_DIRECT}>직접 입력…</option>
+            </select>
+            {workDirect && (
+              <input
+                value={work}
+                onChange={(e) => setWork(e.target.value)}
+                maxLength={30}
+                placeholder="공종 직접 입력"
+                className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+              />
+            )}
+          </div>
+
+          {/* 메모 (W-10) — 비워도 됨 */}
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">메모 (지적 내용)</p>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={200}
+              rows={2}
+              placeholder="예: 안전난간 높이 미달"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base"
+            />
+          </div>
+
+          <p className="text-xs text-slate-500">
+            위치 · 작성자({author}) · 공사명 · 시각은 자동으로 들어갑니다. 이번에 올린 사진 {done}장
+          </p>
+          {phase === "error" && (
+            <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              올리지 못했습니다: {uploadError}. 통신이 되는 곳에서 [다시 시도]를 누르세요. 사진은 그대로 있습니다
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* 올리기 (W-13, W-14) — 화면 아래에 고정, 한 손으로 */}
+      {location && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white p-3">
+          <button
+            type="button"
+            disabled={!ready || phase === "uploading"}
+            onClick={() => setConfirming(true)}
+            className="mx-auto block w-full max-w-md rounded-2xl bg-brand py-4 text-lg font-bold text-white disabled:opacity-40"
+          >
+            {phase === "uploading" ? "올리는 중…" : phase === "error" ? "다시 시도" : "올리기"}
+          </button>
+          {!ready && phase !== "uploading" && (
+            <p className="mt-1 text-center text-xs text-slate-500">
+              {!shot ? "사진을 찍으세요" : cats.length === 0 ? "분류를 하나 이상 고르세요" : "공종을 고르세요"}
+            </p>
+          )}
+        </div>
+      )}
+
+      {confirming && location && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 p-4 sm:items-center">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5">
+            <p className="text-sm text-slate-500">이 위치에 올립니다</p>
+            <p className="mt-1 text-xl font-bold">📍 {location.label}</p>
+            <p className="mt-2 text-sm text-slate-600">
+              {SINGLE_CATEGORIES.filter((c) => cats.includes(c)).join(" · ")} · {work}
+              {note && ` · ${note}`}
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setConfirming(false)} className="rounded-xl border border-slate-300 py-3 font-semibold">
+                취소
+              </button>
+              <button type="button" onClick={upload} className="rounded-xl bg-brand py-3 font-semibold text-white">
+                올리기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <p className="fixed inset-x-4 top-20 z-30 mx-auto max-w-md rounded-xl bg-emerald-600 p-3 text-center font-semibold text-white shadow-lg">
+          ✓ {toast}
+        </p>
+      )}
+
+      {scanning && <QrScanner onText={onQrText} onClose={() => setScanning(false)} />}
+    </div>
+  );
+}

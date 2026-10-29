@@ -74,6 +74,7 @@ export function ModelViewer({
   photos: PhotoStat[];
   rooms: RoomInfo[];
 }) {
+  const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<any>(null);
   const levelsRef = useRef<any>(null);
@@ -110,7 +111,21 @@ export function ModelViewer({
       .then(() => {
         if (cancelled || !box.current) return;
         const Av = window.Autodesk.Viewing;
-        viewer = new Av.GuiViewer3D(box.current);
+        // 뷰어의 전체화면 버튼은 기본으로 3D 영역만 키운다. 옆 사진 패널까지 함께 키우도록 바꾼다
+        const whole = root.current as any;
+        class WholeLayoutScreenMode extends Av.ScreenModeDelegate {
+          isModeSupported(mode: number) {
+            return mode !== Av.ScreenMode.kFullBrowser;
+          }
+          getMode() {
+            return document.fullscreenElement ? Av.ScreenMode.kFullScreen : Av.ScreenMode.kNormal;
+          }
+          doScreenModeChange(_from: number, to: number) {
+            if (to === Av.ScreenMode.kFullScreen) (whole?.requestFullscreen ?? whole?.webkitRequestFullscreen)?.call(whole);
+            else if (document.fullscreenElement) document.exitFullscreen();
+          }
+        }
+        viewer = new Av.GuiViewer3D(box.current, { screenModeDelegate: WholeLayoutScreenMode });
         viewer.start();
         viewerRef.current = viewer;
         Av.Document.load(
@@ -280,7 +295,8 @@ export function ModelViewer({
   const pickedInfo = picked && roomInfo.get(roomKey(picked.b, picked.r));
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] flex-col">
+    // 전체화면이면 위쪽 사이트 줄 없이 화면 전체를 쓴다
+    <div ref={root} className="flex h-[calc(100dvh-3.5rem)] flex-col bg-white [&:fullscreen]:h-dvh">
       {/* 볼 사진 고르기 (V-09) */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm">
         <span className="font-semibold">{siteName}</span>
