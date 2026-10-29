@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D 보기 미리 확인</title>
+<!-- 3D 보기 미리 확인 (결정 D-23). 실제 3D 보기는 12단계에 web/ 에서 만든다 -->
+<link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css">
+<script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 190px 1fr 340px;
+         font: 13px/1.5 system-ui, "Malgun Gothic", sans-serif; color: #1f2328; background: #fff; }
+  aside { padding: 12px; overflow: auto; background: #f6f8fa; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  #viewer { position: relative; }
+  button { display: block; width: 100%; margin: 4px 0; padding: 6px 8px; text-align: left;
+           border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }
+  button.on { background: #0969da; border-color: #0969da; color: #fff; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+  td { border-bottom: 1px solid #d8dee4; padding: 4px; vertical-align: top; word-break: break-all; }
+  td:first-child { color: #57606a; white-space: nowrap; }
+  .link { margin-top: 10px; padding: 8px; background: #ddf4ff; border-radius: 6px; word-break: break-all; }
+  #log { margin-top: 12px; color: #57606a; white-space: pre-wrap; }
+  details { margin-top: 10px; }
+</style>
+</head>
+<body>
+<aside>
+  <h2>층 고르기 (V-02)</h2>
+  <div id="levels">불러오는 중…</div>
+  <h2 style="margin-top:16px">색칠 (V-04)</h2>
+  <button id="paint">시연 공간 칠하기</button>
+  <div id="log"></div>
+</aside>
+<div id="viewer"></div>
+<aside>
+  <h2>누른 것 (V-03)</h2>
+  <div id="sel">층을 고른 뒤 방 안쪽을 눌러 보세요</div>
+</aside>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $("log").textContent += s + "\n"; };
+let viewer, model;
+
+main().catch((e) => log("시작 실패: " + e.message));
+
+async function main() {
+  const res = await fetch("/model");
+  if (!res.ok) throw new Error(await res.text());
+  model = await res.json();
+  Autodesk.Viewing.Initializer({
+    env: "AutodeskProduction2",
+    api: "streamingV2",
+    getAccessToken: (done) =>
+      fetch("/token").then((r) => r.json()).then((t) => done(t.access_token, t.expires_in)),
+  }, () => {
+    viewer = new Autodesk.Viewing.GuiViewer3D($("viewer"));
+    viewer.start();
+    Autodesk.Viewing.Document.load("urn:" + model.urn, onDocument,
+      (code, msg) => log(`모델 열기 실패 ${code} ${msg || ""}`));
+  });
+}
+
+async function onDocument(doc) {
+  const views = doc.getRoot().search({ type: "geometry", role: "3d" });
+  // master view = Revit 공정(phase)별 전체 3D. Room이 들어 있다. "Legends" 같은 보조 공정보다 실제 공정을 고름
+  const masters = views.filter((v) => v.isMasterView());
+  const master = masters.find((v) => !/legend/i.test(v.data.name)) || masters[0];
+  log(`3D 뷰 ${views.length}개 · master view ${master ? master.data.name : "없음 (Room이 안 들어감)"}`);
+  const node = master || views[0];
+  try { await doc.downloadAecModelData(); } catch (e) { log("층 정보 받기 실패: " + e); }
+  viewer.addEventListener(Autodesk.Viewing.GEOMETRY_LOADED_EVENT, () => setupLevels(node), { once: true });
+  viewer.addEventListener(Autodesk.Viewing.SELECTION_CHANGED_EVENT, onSelect);
+  await viewer.loadDocumentNode(doc, node);
+}
+
+// 층 고르기 — Autodesk의 Levels 확장을 쓴다. 툴바에도 같은 기능의 버튼이 생긴다
+async function setupLevels(node) {
+  const box = $("levels");
+  let ext;
+  try {
+    ext = await viewer.loadExtension("Autodesk.AEC.LevelsExtension", { doNotCreateUI: false });
+  } catch (e) {
+    box.textContent = "층 기능을 불러오지 못했습니다: " + e;
+    return;
+  }
+  const aec = Autodesk.Viewing.Document.getAecModelData(node);
+  const floors = (ext.floorSelector && ext.floorSelector.floorData) || (aec && aec.levels) || [];
+  log(`층 ${floors.length}개 (AEC 정보 ${aec ? "있음" : "없음"})`);
+  box.textContent = "";
+  const buttons = [];
+  const add = (label, pick) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      try { pick(); buttons.forEach((x) => x.classList.toggle("on", x === b)); }
+      catch (e) { log(`${label} 실패: ${e.message || e}`); }
+    };
+    buttons.push(b);
+    box.appendChild(b);
+  };
+  add("전체", () => { ext.floorSelector.selectFloor(undefined, true); viewer.showAll(); });
+  floors.forEach((f, i) => add(f.name, () => ext.floorSelector.selectFloor(i, true)));
+}
+
+// 누른 것의 속성 — Room이면 사진 화면 주소(P-01)를 만들어 보여준다
+function onSelect(e) {
+  const dbId = e.dbIdArray[0];
+  if (dbId === undefined) return;
+  viewer.getProperties(dbId, (r) => {
+    const props = r.properties || [];
+    const get = (...names) => {
+      const p = props.find((x) => names.includes(x.displayName) || names.includes(x.attributeName));
+      return p ? String(p.displayValue) : "";
+    };
+    const number = get("Number", "번호");
+    const dong = get("현장사진_동");
+    const building = dong || model.buildingCode;
+    const rows = [
+      ["이름", r.name],
+      ["카테고리", get("Category", "_RC")],
+      ["Room 번호", number],
+      ["레벨", get("Level", "레벨")],
+      ["현장사진_동", dong || `(비어 있음 → 기본 동 ${model.buildingCode})`],
+      ["현장사진_호", get("현장사진_호")],
+      ["현장사진_공간종류", get("현장사진_공간종류")],
+    ];
+    const sel = $("sel");
+    sel.textContent = "";
+    const table = document.createElement("table");
+    for (const [k, v] of rows) {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = k;
+      tr.insertCell().textContent = v || "—";
+    }
+    sel.appendChild(table);
+
+    const link = document.createElement("div");
+    link.className = "link";
+    link.textContent = number && get("현장사진_공간종류")
+      ? `사진 화면 주소: /photos/${model.siteCode}?b=${encodeURIComponent(building)}&r=${encodeURIComponent(number)}`
+      : "Room이 아닙니다. 층을 고른 뒤 방 안쪽을 눌러 보세요";
+    sel.appendChild(link);
+
+    // 속성 이름을 확인하기 위한 전체 목록 (data-model.md 13장에 적을 값)
+    const details = document.createElement("details");
+    details.innerHTML = "<summary>모든 속성</summary>";
+    const all = document.createElement("table");
+    for (const p of props) {
+      const tr = all.insertRow();
+      tr.insertCell().textContent = `${p.displayCategory || ""} › ${p.displayName}${p.hidden ? " (숨김)" : ""}`;
+      tr.insertCell().textContent = String(p.displayValue);
+    }
+    details.appendChild(all);
+    sel.appendChild(details);
+  });
+}
+
+// 색칠 시험 — 실제로는 사진이 있는 공간만 칠한다 (12단계)
+// Room은 카테고리 이름("Revit 룸" / "Revit Rooms")이 언어마다 달라 카테고리 번호(-2000160 = OST_Rooms)로 찾는다
+const ROOM_CATEGORY_ID = "-2000160";
+$("paint").onclick = () => {
+  if (!viewer || !viewer.model) return;
+  viewer.search(ROOM_CATEGORY_ID, (ids) => {
+    viewer.model.getBulkProperties(ids, { propFilter: ["현장사진_공간종류", "CategoryId"] }, (list) => {
+      const rooms = list.filter((x) =>
+        x.properties.some((p) => p.attributeName === "CategoryId" && String(p.displayValue) === ROOM_CATEGORY_ID));
+      const color = new THREE.Vector4(1, 0.55, 0, 0.8);
+      let n = 0;
+      for (const item of rooms) {
+        const kind = item.properties.find((p) => p.displayName === "현장사진_공간종류");
+        if (kind && kind.displayValue) {
+          viewer.show(item.dbId);
+          viewer.setThemingColor(item.dbId, color, null, true);
+          n++;
+        }
+      }
+      viewer.impl.invalidate(true);
+      log(`Room ${rooms.length}개 중 공간종류가 입력된 ${n}개를 주황색으로 칠함`);
+    }, (err) => log("속성 읽기 실패: " + err));
+  }, (err) => log("Room 찾기 실패: " + err), ["CategoryId"], { searchHidden: true });
+};
+</script>
+</body>
+</html>

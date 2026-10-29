@@ -27,3 +27,6 @@ obj/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 3D 보기 미리 확인 — 마지막으로 올린 모델 정보 (각자 다름)
+tools/aps/*.local.json

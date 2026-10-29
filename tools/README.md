@@ -2,6 +2,7 @@
 
 | 폴더 | 내용 | 상태 |
 |---|---|---|
+| `aps/` | 3D 보기 미리 확인 — 모델을 Autodesk에 올려 변환, 층 정보 · Room 속성 확인, 시험 뷰어 ([aps/README.md](aps/README.md)) | Snowdon 변환 · 자동 확인 7/7 |
 | `dynamo/` | MAGNO JSON → Revit 모델 생성 Dynamo 스크립트 | 작성됨 · 선택사항 |
 | `qr/` | 방 목록 → QR 이미지 일괄 생성 | 8단계 |
 
