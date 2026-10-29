@@ -6,7 +6,7 @@ import { LogoutButton } from "./logout-button";
 /** 모든 화면 위쪽 줄. 로그인 정보는 요청 때 읽으므로 Suspense 안에서 따로 채운다 (Cache Components) */
 export function SiteHeader() {
   return (
-    <header className="border-b border-slate-200">
+    <header className="border-b border-slate-200 print:hidden">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
         <Link href="/" className="font-bold text-brand">
           BIM 현장사진

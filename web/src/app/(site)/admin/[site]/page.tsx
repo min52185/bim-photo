@@ -1,13 +1,100 @@
 import type { Metadata } from "next";
-import { Planned } from "@/components/planned";
+import { headers } from "next/headers";
+import { Suspense } from "react";
+import { AdminShell } from "@/components/admin-shell";
+import { siteOrigin } from "@/lib/site-origin";
+import { createClient } from "@/lib/supabase/server";
+import { CancelInviteButton, CopyButton, InviteForm } from "./members-client";
 
-export const metadata: Metadata = { title: "현장 관리" };
+export const metadata: Metadata = { title: "구성원" };
 
-export default function AdminPage() {
+// 관리자 웹 — 구성원 목록 · 초대 (A-03, 결정 D-27). 초대는 메일 대신 링크를 복사해 카톡 등으로 보낸다
+export default function MembersPage({ params }: PageProps<"/admin/[site]">) {
   return (
-    <Planned title="관리자 웹" step="10 · 12" requirements="A-01 ~ A-03, V-07">
-      <p>구성원 초대(초대 링크), 모델 올리기 → 변환 → 공간 자동 등록 미리보기, 공간 목록 파일 올리기, QR 출력.</p>
-      <p>그 현장 관리자만 씁니다. 권한은 서버(RLS · 함수)가 다시 확인합니다.</p>
-    </Planned>
+    <Suspense fallback={<p className="p-6 text-sm text-slate-500">불러오는 중…</p>}>
+      {params.then(({ site }) => (
+        <AdminShell siteCode={site} tab="members">
+          {({ site: s }) => <Members siteId={s.id} />}
+        </AdminShell>
+      ))}
+    </Suspense>
+  );
+}
+
+const ROLE = { admin: "관리자", member: "작성자" } as const;
+
+// 받지 않은 초대 (그 현장 관리자만 읽힘 — 003 invitations_read_admin). 만료 여부는 요청 때 계산
+async function openInvites(siteId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("invitations")
+    .select("id, email, role, token, expires_at")
+    .eq("site_id", siteId)
+    .is("accepted_at", null)
+    .order("created_at", { ascending: false });
+  const now = Date.now();
+  return (data ?? []).map((inv) => ({ ...inv, expired: new Date(inv.expires_at).getTime() < now }));
+}
+
+async function Members({ siteId }: { siteId: string }) {
+  const supabase = await createClient();
+  const origin = siteOrigin(await headers());
+
+  const { data: members } = await supabase.from("site_members").select("user_id, role").eq("site_id", siteId);
+  const ids = (members ?? []).map((m) => m.user_id);
+  // 관리자는 자기 현장 구성원의 이름을 읽을 수 있다 (003 profiles_read_site_admin)
+  const { data: profiles } = ids.length
+    ? await supabase.from("profiles").select("user_id, display_name").in("user_id", ids)
+    : { data: [] };
+  const nameOf = new Map((profiles ?? []).map((p) => [p.user_id, p.display_name]));
+
+  const invites = await openInvites(siteId);
+
+  return (
+    <div className="grid gap-8 md:grid-cols-2">
+      <section className="flex flex-col gap-3">
+        <h2 className="font-semibold">구성원 {members?.length ?? 0}명</h2>
+        <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
+          {(members ?? [])
+            .map((m) => ({ ...m, name: nameOf.get(m.user_id) ?? "(이름 없음)" }))
+            .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name, "ko") : a.role === "admin" ? -1 : 1))
+            .map((m) => (
+              <li key={m.user_id} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                <span>{m.name}</span>
+                <span className="text-slate-500">{ROLE[m.role as keyof typeof ROLE]}</span>
+              </li>
+            ))}
+        </ul>
+        <p className="text-xs text-slate-500">역할 바꾸기 · 구성원 빼기는 확장안입니다 (A-03)</p>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-semibold">초대하기</h2>
+        <InviteForm siteId={siteId} origin={origin} />
+
+        <h3 className="mt-4 text-sm font-semibold">받지 않은 초대 {invites?.length ?? 0}개</h3>
+        {(invites ?? []).length === 0 ? (
+          <p className="text-sm text-slate-500">없습니다</p>
+        ) : (
+          <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
+            {(invites ?? []).map((inv) => (
+              <li key={inv.id} className="flex flex-col gap-1.5 px-4 py-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">{inv.email}</span>
+                  <span className="shrink-0 text-slate-500">
+                    {ROLE[inv.role as keyof typeof ROLE]}
+                    {inv.expired && " · 만료됨"}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <CopyButton text={`${origin}/invite/${inv.token}`} label="링크 복사" />
+                  <CancelInviteButton id={inv.id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
