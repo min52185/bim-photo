@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
 using Microsoft.Web.WebView2.Core;
@@ -45,17 +44,22 @@ public partial class PhotoPane : Page, IDockablePaneProvider
 
         if (result.Room is not Room room)
         {
+            bool noRooms = result.Source == RoomSource.NoRoomsInModel;
             RoomNumberText.Text = "—";
-            RoomNameText.Text = "방을 찾지 못했습니다";
-            LevelText.Text = "";
-            SourceText.Text = "방 안쪽 바닥을 클릭하거나 [위치 찍기]를 써보세요";
+            RoomNameText.Text = noRooms ? "이 모델에는 Room이 없습니다" : "방을 찾지 못했습니다";
+            PathText.Text = "";
+            SourceText.Text = noRooms ? SpaceInfo.NoRooms : "방 안쪽 바닥을 클릭하거나 [위치 찍기]를 써보세요";
             OthersText.Text = "";
+            ClearWeb("방을 찾으면 여기에 사진 화면이 열립니다");
             return;
         }
 
+        SpaceInfo space = SpaceInfo.Of(room);
         RoomNumberText.Text = room.Number;
-        RoomNameText.Text = NameOf(room);
-        LevelText.Text = room.Level?.Name ?? "";
+        RoomNameText.Text = space.SpaceType.Length > 0 && space.SpaceType != space.Name
+            ? $"{space.Name} · {space.SpaceType}"
+            : space.Name;
+        PathText.Text = space.Path;
         SourceText.Text = result.Source switch
         {
             RoomSource.DirectRoom => "방을 직접 선택",
@@ -67,13 +71,12 @@ public partial class PhotoPane : Page, IDockablePaneProvider
         };
         OthersText.Text = result.Others.Count == 0
             ? ""
-            : "반대쪽: " + string.Join(", ", result.Others.Select(o => $"{o.Number} {NameOf(o)}"));
+            : "반대쪽: " + string.Join(", ", result.Others.Select(o => $"{o.Number} {SpaceInfo.NameOf(o)}"));
 
-        string? url = PhotoPageUrl.For(room, out string problem);
-        if (url is null)
-            ShowWebMessage(problem);
+        if (space.Problem is string problem)
+            ClearWeb(problem);
         else
-            Navigate(url);
+            Navigate(PhotoPageUrl.For(space));
     }
 
     // ---------- 사진 화면 (WebView2) ----------
@@ -129,6 +132,14 @@ public partial class PhotoPane : Page, IDockablePaneProvider
         ShowWebMessage($"사진 화면을 열지 못했습니다 ({e.WebErrorStatus}).\n사이트가 켜져 있는지, 인터넷이 되는지 확인하세요\n{PhotoPageUrl.Base}");
     }
 
+    // 주소를 만들 수 없을 때. 앞 방의 사진이 남아 있거나, 준비가 끝난 뒤 앞 방 주소가 열리지 않게 비운다
+    private void ClearWeb(string text)
+    {
+        _pendingUrl = null;
+        UrlText.Text = "";
+        ShowWebMessage(text);
+    }
+
     private void ShowWebMessage(string text)
     {
         // 웹 화면(네이티브 창)은 WPF 글자 위에 그려지므로 숨겨야 안내가 보인다
@@ -149,8 +160,4 @@ public partial class PhotoPane : Page, IDockablePaneProvider
             // 기록은 확인용이라 실패해도 넘어간다
         }
     }
-
-    // Room.Name은 "이름 번호"를 합쳐 돌려주므로 이름 파라미터만 따로 읽는다
-    private static string NameOf(Room room) =>
-        room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? "";
 }

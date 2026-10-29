@@ -56,13 +56,19 @@ public class App : IExternalApplication
             LongDescription = "방 안쪽 바닥을 클릭하세요. 평면도와 3D 뷰 모두에서 쓸 수 있습니다.",
         });
 
-        // 모델을 바꾸는 버튼은 패널을 따로 둔다 (결정 D-22)
+        // 모델을 바꾸는 버튼은 사진 보기와 패널을 따로 둔다 (결정 D-22). 내보내기는 읽기만 하지만 관리 작업이라 여기에
         RibbonPanel admin = app.CreateRibbonPanel(tabName, "모델 관리");
         admin.AddItem(new PushButtonData("BimPhoto.PrepareModel", "모델 준비", assembly, typeof(PrepareModelCommand).FullName)
         {
             ToolTip = "모델을 바꿉니다 — 프로젝트 정보 · 공유 매개변수 · 고른 세대를 문 기준으로 나누기",
             LongDescription = "나눌 세대와 공용부를 룸 일람표에서 선택하거나, 버튼을 누른 뒤 안쪽 바닥을 클릭하세요. "
                             + "적용하기 전에 미리보기를 보여주고, 적용한 뒤에도 Ctrl+Z 한 번으로 되돌릴 수 있습니다.",
+        });
+        admin.AddItem(new PushButtonData("BimPhoto.ExportSpaces", "공간 목록\n내보내기", assembly, typeof(ExportSpacesCommand).FullName)
+        {
+            ToolTip = "모델은 바꾸지 않습니다 — Room 목록을 관리자 웹 [공간 등록]에 올릴 파일(.json)로 저장합니다",
+            LongDescription = "현장 코드(프로젝트 번호) · 동 · Room 번호 · 이름 · 층 · 호 · 공간종류 · 면적을 저장합니다. "
+                            + "동이 없거나 번호가 겹치는 Room은 빼고, 저장하기 전에 목록을 보여줍니다.",
         });
     }
 

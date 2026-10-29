@@ -21,7 +21,8 @@
         <TextBlock Text="선택한 방" Foreground="#666666" />
         <TextBlock x:Name="RoomNumberText" Text="—" FontSize="28" FontWeight="Bold" />
         <TextBlock x:Name="RoomNameText" Text="모델에서 방이나 벽 · 바닥 · 문을 클릭하세요" FontSize="14" TextWrapping="Wrap" />
-        <TextBlock x:Name="LevelText" Foreground="#666666" />
+        <!-- 현장 › 동 › 층 › 호 (데이터 형식 1장) -->
+        <TextBlock x:Name="PathText" Foreground="#666666" TextWrapping="Wrap" />
         <TextBlock x:Name="SourceText" Foreground="#2563EB" Margin="0,8,0,0" TextWrapping="Wrap" />
         <TextBlock x:Name="OthersText" Foreground="#666666" TextWrapping="Wrap" />
       </StackPanel>

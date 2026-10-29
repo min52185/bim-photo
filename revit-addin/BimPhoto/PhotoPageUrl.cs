@@ -1,7 +1,4 @@
 using System;
-using Autodesk.Revit.DB;
-using Autodesk.Revit.DB.Architecture;
-using BimPhoto.ModelPrep;
 
 namespace BimPhoto;
 
@@ -19,23 +16,8 @@ internal static class PhotoPageUrl
         (Environment.GetEnvironmentVariable("BIMPHOTO_WEB_URL") is { Length: > 0 } url ? url : "http://localhost:3101")
         .TrimEnd('/');
 
-    /// <summary>Room의 사진 화면 주소. 현장 코드가 비어 있으면 null과 그 이유</summary>
-    public static string? For(Room room, out string problem)
-    {
-        ProjectInfo info = room.Document.ProjectInformation;
-        string site = info.Number?.Trim() ?? "";
-        // 동은 Room의 현장사진_동, 비어 있으면 프로젝트 정보의 건물 이름
-        string building = SharedParams.Get(room, SharedParams.Building);
-        if (building.Length == 0)
-            building = info.BuildingName?.Trim() ?? "";
-
-        problem = site.Length == 0 ? "프로젝트 번호(현장 코드)가 비어 있습니다. 관리 → 프로젝트 정보에서 넣거나 [모델 준비]를 실행하세요"
-                : building.Length == 0 ? "동 정보가 없습니다. Room의 현장사진_동이나 프로젝트 정보의 건물 이름을 넣으세요"
-                : "";
-        if (problem.Length > 0)
-            return null;
-
-        return $"{Base}/photos/{Uri.EscapeDataString(site)}"
-             + $"?b={Uri.EscapeDataString(building)}&r={Uri.EscapeDataString(room.Number)}&embed=1";
-    }
+    /// <summary>공간의 사진 화면 주소. space.Problem이 null일 때만 부른다</summary>
+    public static string For(SpaceInfo space) =>
+        $"{Base}/photos/{Uri.EscapeDataString(space.SiteCode)}"
+        + $"?b={Uri.EscapeDataString(space.BuildingCode)}&r={Uri.EscapeDataString(space.RoomNumber)}&embed=1";
 }

@@ -14,6 +14,7 @@ public enum RoomSource
     ElementLocation,  // 그 밖의 요소 위치로 찾음
     PickedPoint,      // "위치 찍기"로 찍은 지점
     NotFound,
+    NoRoomsInModel,   // 모델에 배치된 Room이 하나도 없음 (R-12)
 }
 
 /// <param name="Room">찾은 방. 못 찾으면 null</param>
@@ -47,8 +48,12 @@ internal static class RoomResolver
                 return r;
             firstMiss ??= r;
         }
-        return firstMiss;
+        return firstMiss is null ? null : Missed(doc, firstMiss);
     }
+
+    // 못 찾은 이유가 "모델에 Room이 없어서"인지 구분한다 (R-12)
+    private static RoomResult Missed(Document doc, RoomResult miss) =>
+        SpaceInfo.HasPlacedRooms(doc) ? miss : miss with { Source = RoomSource.NoRoomsInModel };
 
     // 프로젝트 탐색기에서 뷰 · 시트를 누른 것도 선택으로 들어온다. 방과 상관없으니 뺀다
     private static IEnumerable<Element> ModelElements(Document doc, IEnumerable<ElementId> ids) =>
@@ -70,7 +75,7 @@ internal static class RoomResolver
             if (room is not null)
                 return new RoomResult(RoomSource.PickedPoint, room, [], info);
         }
-        return new RoomResult(RoomSource.NotFound, null, [], info);
+        return Missed(doc, new RoomResult(RoomSource.NotFound, null, [], info));
     }
 
     /// <summary>선택한 요소들이 가리키는 Room을 겹치지 않게 모은다 (모델 준비에서 씀)</summary>

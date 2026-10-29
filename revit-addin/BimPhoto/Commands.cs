@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
 using System.Windows.Interop;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
@@ -7,6 +10,7 @@ using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Selection;
 using BimPhoto.ModelPrep;
+using Microsoft.Win32;
 
 namespace BimPhoto;
 
@@ -64,6 +68,81 @@ public class PrepareModelCommand : IExternalCommand
             return Result.Failed;
         }
     }
+}
+
+/// <summary>
+/// 리본 "공간 목록 내보내기" (R-11). 관리자 웹 "공간 등록"에 올릴 파일을 만든다.
+/// 모델은 읽기만 하고 서버에도 쓰지 않는다 (결정 D-20)
+/// </summary>
+[Transaction(TransactionMode.ReadOnly)]
+public class ExportSpacesCommand : IExternalCommand
+{
+    private const string Title = "공간 목록 내보내기";
+
+    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    {
+        Document? doc = commandData.Application.ActiveUIDocument?.Document;
+        if (doc is null || doc.IsFamilyDocument)
+        {
+            TaskDialog.Show(Title, "프로젝트 파일(.rvt)에서만 쓸 수 있습니다.");
+            return Result.Cancelled;
+        }
+
+        SpaceExportPlan plan = SpaceExport.Collect(doc);
+        if (plan.SiteCode.Length == 0)
+        {
+            TaskDialog.Show(Title, SpaceInfo.NoSiteCode);
+            return Result.Cancelled;
+        }
+        if (plan.Rows.Count == 0 && plan.Skipped == 0)
+        {
+            TaskDialog.Show(Title, SpaceInfo.NoRooms);
+            return Result.Cancelled;
+        }
+
+        var confirm = new TaskDialog(Title)
+        {
+            MainInstruction = plan.Rows.Count > 0
+                ? $"현장 {plan.SiteCode} · 공간 {plan.Rows.Count}개를 내보냅니다"
+                : "내보낼 수 있는 공간이 없습니다",
+            MainContent = plan.Summary(),
+            ExpandedContent = plan.SkippedDetails(),
+            CommonButtons = plan.Rows.Count > 0
+                ? TaskDialogCommonButtons.Ok | TaskDialogCommonButtons.Cancel
+                : TaskDialogCommonButtons.Close,
+        };
+        if (confirm.Show() != TaskDialogResult.Ok)
+            return Result.Cancelled;
+
+        string modelName = doc.PathName.Length > 0 ? Path.GetFileName(doc.PathName) : doc.Title;
+        var dialog = new SaveFileDialog
+        {
+            Title = "공간 목록 저장",
+            Filter = "공간 목록 (*.json)|*.json",
+            FileName = $"{SafeFileName(plan.SiteCode)}-spaces-{DateTime.Now:yyyyMMdd}.json",
+            InitialDirectory = doc.PathName.Length > 0 ? Path.GetDirectoryName(doc.PathName) : "",
+        };
+        if (dialog.ShowDialog() != true)
+            return Result.Cancelled;
+
+        try
+        {
+            // 웹에서 읽는 파일이라 BOM 없는 UTF-8
+            File.WriteAllText(dialog.FileName, SpaceExport.ToJson(plan, modelName, DateTimeOffset.Now), new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TaskDialog.Show(Title, $"저장하지 못했습니다.\n{ex.Message}");
+            return Result.Failed;
+        }
+
+        TaskDialog.Show(Title, $"공간 {plan.Rows.Count}개를 저장했습니다.\n{dialog.FileName}\n\n"
+                             + "관리자 웹의 [공간 등록]에서 이 파일을 올리면 공간과 QR이 만들어집니다.");
+        return Result.Succeeded;
+    }
+
+    private static string SafeFileName(string name) =>
+        string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 }
 
 /// <summary>리본 "사진 패널" — 닫았던 패널을 다시 연다</summary>
