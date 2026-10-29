@@ -1,12 +1,14 @@
-// Supabase 연결 테스트 (설계 v2)
+// Supabase 연결 테스트 (설계 v2 + 서비스 기능 003)
 // 실행: node supabase/test/smoke-test.mjs
 //
 // 먼저 할 것 (supabase/README.md)
-//   1. SQL Editor 에서 migrations/002_v2.sql → seed/demo.sql 실행
+//   1. SQL Editor 에서 migrations/002_v2.sql → migrations/003_service.sql → seed/demo.sql 실행
 //   2. Authentication 에 테스트 계정 3개를 만들고, 비밀번호를 .env.local 에 적기
 //
 // 테스트는 TEST 현장에서만 합니다. 실제 시연 현장(SNOWDON)에는 아무것도 쓰지 않습니다.
 // 실행할 때마다 TEST 현장에 테스트 사진 2장이 쌓입니다. 사진은 지울 수 없게 설계했기 때문입니다.
+// 현장 만들기 · 모델 올리기의 성공 경우는 한도(현장 3개, 하루 3번)를 쓰므로 여기서는 하지 않고,
+// 내 컴퓨터 PostgreSQL 검증에서 확인합니다. 초대는 TEST 현장에 받지 않은 초대 1개만 남깁니다.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -113,8 +115,11 @@ const insertPhoto = (as, row) =>
     as,
   });
 
+// 보기도 구성원만 (D-26) — 작성자로 읽음
 const readPhoto = async (id) =>
-  (await rest(`photos?id=eq.${id}&select=id,status,uploader_id,uploader_name,uploaded_at,category_key`)).json?.[0];
+  (await rest(`photos?id=eq.${id}&select=id,status,uploader_id,uploader_name,uploaded_at,category_key`, { as: s.worker })).json?.[0];
+
+const rpc = (fn, args, as) => rest(`rpc/${fn}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(args), as });
 
 // ---------- 결과 기록 ----------
 const results = [];
@@ -153,14 +158,19 @@ if (!s.worker || !s.admin || !s.outsider) {
 }
 
 await check("현장 · 공간 데이터 (demo.sql)", async () => {
-  const sites = await rest("sites?select=id,code");
-  expect(sites.ok, why(sites));
-  for (const x of sites.json) s[x.code] = x.id;
+  // 보기는 구성원만이라 각자 자기 현장을 읽음 (kmn: SNOWDON · TEST, smkang: OTHER)
+  for (const who of [s.admin, s.outsider]) {
+    const sites = await rest("sites?select=id,code", { as: who });
+    expect(sites.ok, why(sites));
+    for (const x of sites.json) s[x.code] = x.id;
+  }
   expect(s.SNOWDON && s.TEST && s.OTHER, "SNOWDON · TEST · OTHER 현장이 없습니다 — seed/demo.sql 을 실행하세요");
 
-  const sp = await rest("spaces?select=id,room_number,name,level,unit,building_id&room_number=in.(T101-01,T101-02,O101-01)");
-  expect(sp.ok, why(sp));
-  for (const x of sp.json) s[x.room_number] = x;
+  for (const who of [s.admin, s.outsider]) {
+    const sp = await rest("spaces?select=id,room_number,name,level,unit,building_id&room_number=in.(T101-01,T101-02,O101-01)", { as: who });
+    expect(sp.ok, why(sp));
+    for (const x of sp.json) s[x.room_number] = x;
+  }
   expect(s["T101-02"] && s["O101-01"], "테스트 공간이 없습니다 — seed/demo.sql 을 실행하세요");
   return "현장 3개, 테스트 공간 확인";
 });
@@ -193,7 +203,7 @@ await check("QR 찍기 → 위치 결정 (W-03, W-04)", async () => {
   const found = await rest(`location_tags?select=space_id,site_id&code=eq.${s.tag.code}`, { as: s.worker });
   expect(found.ok && found.json.length === 1 && found.json[0].space_id === space.id, "코드로 공간을 찾지 못했습니다");
 
-  const b = await rest(`buildings?select=name&id=eq.${space.building_id}`);
+  const b = await rest(`buildings?select=name&id=eq.${space.building_id}`, { as: s.worker });
   return `${b.json[0].name} ${space.level} ${space.unit}호 ${space.name}`;
 });
 
@@ -260,13 +270,14 @@ await check("분류 여러 개 → 조합 이름은 고정 순서 (W-08, D-18)",
   return "시공,안전";
 });
 
-// ---------- 사진 화면 (로그인 안 함 — 3D 보기 · Revit 패널이 같이 씀, D-24) ----------
-console.log("\n[사진 화면 — 로그인 안 하고 보기]");
+// ---------- 사진 화면 (로그인한 구성원 — 3D 보기 · Revit 패널이 같이 씀, D-24 · D-26) ----------
+console.log("\n[사진 화면 — 로그인한 구성원]");
 
 await check("범위로 조회 — 동 · 호 (P-02)", async () => {
   const r = await rest(
     "photo_list?select=id,building_name,level,unit,space_name,category_key,uploader_name,thumb_path" +
-      "&site_code=eq.TEST&building_code=eq.T1&unit=eq.101&order=taken_at.desc"
+      "&site_code=eq.TEST&building_code=eq.T1&unit=eq.101&order=taken_at.desc",
+    { as: s.worker }
   );
   expect(r.ok, why(r));
   const ids = new Set(r.json.map((x) => x.id));
@@ -275,7 +286,7 @@ await check("범위로 조회 — 동 · 호 (P-02)", async () => {
 });
 
 await check("분류 탭 — 조합별 장수의 합 = 전체 (P-04, D-19)", async () => {
-  const r = await rest("photo_list?select=category_key&site_code=eq.TEST");
+  const r = await rest("photo_list?select=category_key&site_code=eq.TEST", { as: s.worker });
   expect(r.ok, why(r));
   const groups = new Map();
   for (const x of r.json) {
@@ -288,7 +299,7 @@ await check("분류 탭 — 조합별 장수의 합 = 전체 (P-04, D-19)", asyn
   return `${tabs.join(" · ")} = 전체 ${r.json.length}`;
 });
 
-await check("썸네일을 키 없이 열기 (P-05)", async () => {
+await check("썸네일 공개 주소 열기 — 추측할 수 없는 경로 (P-05, D-26)", async () => {
   const r = await publicFile(paths(s.TEST, s.id1).thumb_path);
   expect(r.ok && r.buf.equals(jpg), why(r));
   return `${r.headers.get("content-type")}, ${r.buf.length} bytes`;
@@ -315,8 +326,94 @@ await check("공간 등록 (A-01) — 이미 있는 공간을 다시 등록하�
   return `동 +${x.buildings_added}, 공간 +${x.spaces_added} / 갱신 ${x.spaces_updated}, QR +${x.tags_added}`;
 });
 
+// ---------- 서비스 기능 (7-2, 003_service.sql) ----------
+console.log("\n[서비스 — 현장 만들기 · 초대]");
+
+await check("현장 코드 형식이 틀리면 거부 (C-03)", async () => {
+  const r = await rpc("create_site", { p_code: "데모!", p_name: "연결 테스트" }, s.outsider);
+  expect(!r.ok && /현장 코드는/.test(r.json?.message ?? ""), `만들어졌거나 다른 오류 — ${why(r)}`);
+  return `HTTP ${r.status}`;
+});
+
+await check("이미 있는 현장 코드는 거부 (C-03)", async () => {
+  const r = await rpc("create_site", { p_code: "test", p_name: "연결 테스트" }, s.outsider);
+  expect(!r.ok && /이미 쓰고 있는/.test(r.json?.message ?? ""), `만들어졌거나 다른 오류 — ${why(r)}`);
+  return r.json.message;
+});
+
+const INVITEE = "invitee@bimphoto.test"; // 가입하지 않는 주소. 초대는 받지 않은 채로 남음
+await check("초대 링크 만들기 — 다시 만들어도 같은 링크 (A-03)", async () => {
+  const a = await rpc("invite_member", { p_site_id: s.TEST, p_email: INVITEE, p_role: "member" }, s.admin);
+  expect(a.ok, why(a));
+  const b = await rpc("invite_member", { p_site_id: s.TEST, p_email: INVITEE.toUpperCase(), p_role: "member" }, s.admin);
+  expect(b.ok && b.json[0].token === a.json[0].token && b.json[0].renewed, `링크가 바뀜 — ${why(b)}`);
+  s.inviteToken = a.json[0].token;
+  return `${s.inviteToken.slice(0, 6)}…, 7일 유효`;
+});
+
+await check("링크로 초대 내용 보기 — 로그인 안 해도 (A-03)", async () => {
+  const r = await rpc("get_invitation", { p_token: s.inviteToken });
+  expect(r.ok && r.json[0]?.site_code === "TEST" && r.json[0]?.email === INVITEE, why(r));
+  return `${r.json[0].site_name} · ${r.json[0].role}`;
+});
+
+await check("다른 이메일로 로그인한 사람은 초대를 못 받음 (D-27)", async () => {
+  const r = await rpc("accept_invitation", { p_token: s.inviteToken }, s.outsider);
+  expect(!r.ok && (r.json?.message ?? "").includes(INVITEE), `받아졌거나 다른 오류 — ${why(r)}`);
+  return "이메일이 달라 거부";
+});
+
 // ---------- 막혀야 하는 것 ----------
 console.log("\n[막혀야 하는 것]");
+
+await check("로그인 없이 현장 · 사진 기록 보기 (D-26)", async () => {
+  for (const t of ["sites?select=id", "spaces?select=id", "photo_list?select=id"]) {
+    const r = await rest(t);
+    expect(!r.ok || r.json.length === 0, `로그인 없이 보입니다! (${t})`);
+  }
+  return "현장 · 공간 · 사진 모두 안 보임";
+});
+
+await check("다른 현장 사람에게 TEST 현장 · 사진이 안 보임 (N-09)", async () => {
+  const site = await rest(`sites?select=id&code=eq.TEST`, { as: s.outsider });
+  const photos = await rest(`photo_list?select=id&site_code=eq.TEST`, { as: s.outsider });
+  expect(site.ok && site.json.length === 0 && photos.ok && photos.json.length === 0, "다른 현장 사람에게 보입니다!");
+  return "0건";
+});
+
+await check("로그인 없이 저장소 파일 목록 보기 (D-26)", async () => {
+  const r = await http(`/storage/v1/object/list/${BUCKET}`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ prefix: `thumb/${s.TEST}`, limit: 5 }),
+  });
+  expect(!r.ok || (Array.isArray(r.json) && r.json.length === 0), `파일 이름이 보입니다! (${r.json?.length}개)`);
+  return r.ok ? "0개" : `HTTP ${r.status}`;
+});
+
+await check("작성자가 초대 만들기 (A-03)", async () => {
+  const r = await rpc("invite_member", { p_site_id: s.TEST, p_email: "x@bimphoto.test", p_role: "admin" }, s.worker);
+  expect(!r.ok, "작성자가 초대를 만들었습니다!");
+  return `HTTP ${r.status}`;
+});
+
+await check("작성자가 3D 모델 올리기 (V-07)", async () => {
+  const id = randomUUID();
+  const r = await rest("models", {
+    method: "POST",
+    headers: { ...JSON_HEADERS, Prefer: "return=minimal" },
+    body: JSON.stringify({ id, site_id: s.TEST, name: "가짜.rvt", default_building_code: "T1", object_key: `${s.TEST}_${id}.rvt` }),
+    as: s.worker,
+  });
+  expect(!r.ok, "작성자가 모델을 올렸습니다!");
+  return `HTTP ${r.status}`;
+});
+
+await check("로그인 없이 현장 만들기 (C-03)", async () => {
+  const r = await rpc("create_site", { p_code: "HACK", p_name: "가짜" });
+  expect(!r.ok, "로그인 없이 현장이 만들어졌습니다!");
+  return `HTTP ${r.status}`;
+});
 
 await check("로그인 없이 사진 기록 추가", async () => {
   const id = randomUUID();
@@ -428,7 +525,8 @@ await check("사진 파일 삭제 (N-01)", async () => {
 const passed = results.filter(Boolean).length;
 console.log(`\n결과: ${passed} / ${results.length} 통과`);
 if (passed === results.length) {
-  console.log("서버 v2 완료 기준 충족 — 구성원은 올리고, 비구성원 · 다른 현장 · 분류 없음 · 수정 · 삭제는 막힙니다.");
+  console.log("서버 완료 기준 충족 — 구성원만 올리고 보며, 비구성원 · 다른 현장 · 분류 없음 · 수정 · 삭제는 막힙니다.");
 }
 console.log("\n테스트 사진 2장이 TEST 현장(테스트동 101호 욕실1)에 남았습니다. 시연 현장 SNOWDON에는 영향이 없습니다.");
+console.log(`TEST 현장에 받지 않은 초대(${INVITEE}) 1개가 있습니다. 다시 실행해도 늘지 않습니다.`);
 process.exitCode = passed === results.length ? 0 : 1;

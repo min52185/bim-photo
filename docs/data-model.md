@@ -4,7 +4,7 @@
 
 > **서버 SQL은 v2로 작성됐습니다** (`supabase/migrations/002_v2.sql`). 애드인은 [진행 상황](roadmap.md) 8단계에서 v2로 바꿨고(현장 · 동 · 공간 판별, 공간 목록 내보내기), 13단계에서 실제 사이트의 사진 화면에 연결합니다. v1 문서는 git 기록(커밋 `26b5c9b`)에 있습니다.
 >
-> 서비스 기능(가입 · 현장 만들기 · 초대 · 모델 올리기 · 보기 권한, 결정 D-25 ~ D-28)은 7-2단계에서 `003_service.sql`로 추가합니다. `models` · `invitations` 테이블, `sites.created_by`, 14 ~ 16장은 설계만 먼저 적었습니다.
+> 서비스 기능(가입 · 현장 만들기 · 초대 · 모델 올리기 · 보기 권한, 결정 D-25 ~ D-28)은 `supabase/migrations/003_service.sql`입니다 (7-2단계). `models` · `invitations` 테이블, `sites.created_by`, 함수 `create_site` · `invite_member` · `get_invitation` · `accept_invitation`이 들어 있습니다.
 
 ---
 
@@ -504,8 +504,8 @@ https://<사이트 주소>/view/{site_code}
 https://<사이트 주소>/invite/{token}
 ```
 
-1. 관리자: 이메일 · 역할(작성자 · 관리자) 입력 → `invitations`에 한 줄 (그 현장 관리자만) → 링크 복사 → 카톡 등으로 전달
-2. 받은 사람: 링크 열기 → 가입 또는 로그인 (이메일 칸은 초대받은 이메일로 미리 채움)
+1. 관리자: 이메일 · 역할(작성자 · 관리자) 입력 → 서버 함수 `invite_member(p_site_id, p_email, p_role) → (token, expires_at, renewed)` (그 현장 관리자만) → 링크 복사 → 카톡 등으로 전달. 같은 이메일에 받지 않은 초대가 있으면 같은 링크가 나옴(`renewed = true`)
+2. 받은 사람: 링크 열기 → `get_invitation(p_token)`으로 현장 이름 · 역할 · 이메일을 보여줌 (로그인 전에도) → 가입 또는 로그인 (이메일 칸은 초대받은 이메일로 미리 채움)
 3. 서버 함수 `accept_invitation(p_token text) → uuid`(현장 ID)
    - 없는 링크 · 만료(7일) · 이미 받은 초대 → 이유와 함께 거부
    - 로그인한 사람의 이메일이 초대 이메일과 다르면 거부 — "이 초대는 ○○@… 로 보낸 것입니다. 그 이메일로 로그인하세요"
@@ -525,7 +525,7 @@ https://<사이트 주소>/invite/{token}
 | 순서 | 누가 | 하는 일 |
 |---|---|---|
 | 1 | 관리자 화면 | .rvt 고르기 + 기본 동 입력. 확장자 `.rvt`만, 파일 이름에 "공유X"가 있으면 거부 |
-| 2 | 서버 `POST /api/models` | 로그인한 사람이 그 현장 관리자인지, 오늘 올리기 횟수(16장)를 확인 → `models` 한 줄(`uploading`) → 버킷 확인 → 서명 주소 발급 (`signeds3upload`, 10MB 조각, 60분 유효) |
+| 2 | 서버 `POST /api/models` | 관리자 로그인으로 `models` 한 줄(`uploading`)을 넣음 — 관리자인지 · 오늘 올리기 횟수(16장)는 서버(RLS · 트리거)가 검사 → 버킷 확인 → 서명 주소 발급 (`signeds3upload`, 10MB 조각, 60분 유효) |
 | 3 | 브라우저 | 조각마다 서명 주소로 **직접 PUT**. 진행률 표시 |
 | 4 | 서버 `POST /api/models/{id}/complete` | 올리기 완료 처리 → 변환 요청 (SVF2, `generateMasterViews: true`) → `translating`, `aps_urn` 기록 |
 | 5 | 화면 → 서버 `GET /api/models/{id}` | 10초마다. 서버가 변환 상태(manifest)를 읽어 `progress` 갱신. 끝나면 `ready` + `active`, 실패면 `failed` + 이유 |
@@ -559,7 +559,7 @@ https://<사이트 주소>/invite/{token}
 | 항목 | 한도 | 검사하는 곳 |
 |---|---|---|
 | 한 사람이 만드는 현장 | 3개 (`sites.created_by` 기준) | `create_site` |
-| 모델 올리기 | 현장당 하루 3번 (`models.created_at` 기준, 실패 포함) | `POST /api/models` |
+| 모델 올리기 | 현장당 하루 3번 (한국 시간 0시부터, `models.created_at` 기준, 실패 포함) | `models` 추가 트리거. `POST /api/models`는 그 오류를 그대로 보여줌 |
 | 사진 한 장 | 20MB | 저장소 설정 (002) |
 
-한도에 걸리면 "무료 등급은 ○○까지입니다"와 함께 요금제 페이지 링크를 보여줍니다. 숫자와 유료 등급 내용은 사업성 자료를 만들 때 다시 맞춥니다.
+한도에 걸리면 서버 오류의 `hint`가 `plan_limit`입니다. 화면은 이 값을 보고 "무료 등급은 ○○까지입니다"와 함께 요금제 페이지 링크를 보여줍니다. 숫자와 유료 등급 내용은 사업성 자료를 만들 때 다시 맞춥니다.
