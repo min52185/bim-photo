@@ -21,6 +21,7 @@ public partial class PhotoPane : Page, IDockablePaneProvider
     private readonly ExternalEvent _pickEvent;
     private bool _webStarted;
     private string? _pendingUrl;
+    private ulong _lastNavigationId; // 마지막으로 시작한 열기. 그 전 열기의 결과(취소 등)는 무시한다
 
     public PhotoPane()
     {
@@ -37,6 +38,8 @@ public partial class PhotoPane : Page, IDockablePaneProvider
     }
 
     private void OnPickClick(object sender, RoutedEventArgs e) => _pickEvent.Raise();
+
+    private void OnReloadClick(object sender, RoutedEventArgs e) => Web.CoreWebView2?.Reload();
 
     public void ShowResult(RoomResult result)
     {
@@ -94,6 +97,7 @@ public partial class PhotoPane : Page, IDockablePaneProvider
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BimPhoto", "WebView2");
             CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, dataDir);
             await Web.EnsureCoreWebView2Async(env);
+            Web.CoreWebView2.NavigationStarting += (_, args) => _lastNavigationId = args.NavigationId;
             Web.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
             Log($"준비됨 — 런타임 {env.BrowserVersionString}, "
               + $"WebView2 {typeof(CoreWebView2).Assembly.GetName().Version} ({typeof(CoreWebView2).Assembly.Location})");
@@ -117,11 +121,17 @@ public partial class PhotoPane : Page, IDockablePaneProvider
             return;
         }
         _pendingUrl = null;
+        // 같은 방의 벽 · 문을 눌러 주소가 그대로면 다시 열지 않는다 — 사진 화면에서 고른 탭 · 걸러 보기가 유지된다
+        if (Web.Visibility == System.Windows.Visibility.Visible && Web.CoreWebView2.Source == url)
+            return;
         Web.CoreWebView2.Navigate(url);
     }
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        // 방을 빠르게 바꾸면 앞의 열기가 뒤의 열기에 밀려 취소된다. 그 결과로 오류 문구를 띄우지 않는다
+        if (e.NavigationId != _lastNavigationId)
+            return;
         if (e.IsSuccess)
         {
             WebStatus.Visibility = System.Windows.Visibility.Collapsed;

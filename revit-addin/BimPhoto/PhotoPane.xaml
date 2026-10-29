@@ -31,8 +31,12 @@
     <!-- 확인용: 무엇을 선택했는지, 웹 화면 주소 -->
     <TextBlock DockPanel.Dock="Bottom" x:Name="ElementText" Foreground="#999999" FontSize="11"
                TextWrapping="Wrap" Margin="0,6,0,0" />
-    <TextBlock DockPanel.Dock="Bottom" x:Name="UrlText" Foreground="#999999" FontSize="11"
-               TextWrapping="Wrap" Margin="0,8,0,0" />
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <!-- 다른 사람이 방금 올린 사진을 보려면 다시 불러온다 -->
+      <Button DockPanel.Dock="Right" x:Name="ReloadButton" Content="새로고침" Padding="8,2" Margin="8,0,0,0"
+              VerticalAlignment="Top" ToolTip="사진 화면을 다시 불러옵니다" Click="OnReloadClick" />
+      <TextBlock x:Name="UrlText" Foreground="#999999" FontSize="11" TextWrapping="Wrap" />
+    </DockPanel>
 
     <!-- 사진 화면 (웹, 결정 D-24). 웹 3D 보기의 옆 패널과 같은 화면 -->
     <Border BorderBrush="#EEEEEE" BorderThickness="1" CornerRadius="6" Margin="0,12,0,0" MinHeight="240">

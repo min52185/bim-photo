@@ -130,7 +130,7 @@
 
 ## 8단계 — 판별 · 내보내기 확인
 
-준비: **Revit 끄기 → 빌드(0번) → 시험 서버 켜기**(`node tools/aps/serve.mjs`) → Revit 켜기 → `SnowdonTowers_BIMPhoto.rvt` → 평면 **L3**
+준비: **Revit 끄기 → 빌드(0번)** → Revit 켜기 → `SnowdonTowers_BIMPhoto.rvt` → 평면 **L3**. 패널의 사진 화면은 배포된 사이트(https://bim-photo.vercel.app)에서 열리고, 처음 한 번 패널 안에서 로그인합니다 (13단계부터. 그 전에는 시험 서버 `node tools/aps/serve.mjs`를 켰습니다)
 
 ### ① 패널 표시 (R-02, R-03, R-12)
 
