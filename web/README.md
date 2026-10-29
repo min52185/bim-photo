@@ -66,6 +66,18 @@ npm run dev
 | `npm run build` | 배포용 빌드. Suspense 빠짐 등 오류를 여기서 잡음 |
 | `npm run lint` | 코드 검사 |
 
+## 배포 (Vercel)
+
+**https://bim-photo.vercel.app** — GitHub `main`에 올리면 Vercel이 자동으로 다시 배포합니다.
+
+| 설정 | 값 |
+|---|---|
+| Root Directory | `web` |
+| 환경 변수 | `SUPABASE_URL` · `SUPABASE_ANON_KEY` · `APS_CLIENT_ID` · `APS_CLIENT_SECRET` (값은 `.env.local`과 같음). `SITE_URL`은 비워도 접속한 주소를 씀 |
+| 넣지 않는 것 | Supabase 비밀키(service_role) — Vercel의 Supabase 연동(Add)도 쓰지 않음 |
+
+환경 변수를 바꾸면 **Deployments → ⋯ → Redeploy**로 다시 배포해야 반영됩니다.
+
 ## 구조
 
 | 경로 | 하는 일 |

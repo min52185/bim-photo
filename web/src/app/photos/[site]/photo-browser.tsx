@@ -92,7 +92,7 @@ export function PhotoBrowser({
         ))}
       </div>
 
-      <PhotoGrid photos={shown} showSpace={showSpace} onOpen={setOpened} empty={`${active}만 있는 사진은 없습니다`} />
+      <Photos photos={shown} bySpace={showSpace} onOpen={setOpened} empty={`${active}만 있는 사진은 없습니다`} />
 
       {mixed.length > 0 && (
         <details className="rounded-xl border border-slate-200 p-3">
@@ -100,7 +100,7 @@ export function PhotoBrowser({
             다른 분류와 함께 있는 {active} 사진 ({mixed.length})
           </summary>
           <div className="mt-3">
-            <PhotoGrid photos={mixed} showSpace={showSpace} onOpen={setOpened} empty="" />
+            <Photos photos={mixed} bySpace={showSpace} onOpen={setOpened} empty="" />
           </div>
         </details>
       )}
@@ -144,6 +144,50 @@ function Filter({
 
 function spaceLabel(p: Photo) {
   return [p.level, p.unit && `${p.unit}호`, p.spaceName].filter(Boolean).join(" ");
+}
+
+/**
+ * 범위가 공간보다 넓으면(호 · 층 · 동 · 현장) 공간별로 묶는다. 사진은 이미 최신순이라
+ * 처음 나온 순서대로 묶으면 가장 최근 사진이 있는 공간이 위, 묶음 안도 최신순이 된다
+ */
+function Photos({
+  photos,
+  bySpace,
+  onOpen,
+  empty,
+}: {
+  photos: Photo[];
+  bySpace: boolean;
+  onOpen: (p: Photo) => void;
+  empty: string;
+}) {
+  if (!bySpace || photos.length === 0) return <PhotoGrid photos={photos} showSpace={bySpace} onOpen={onOpen} empty={empty} />;
+
+  const groups = new Map<string, Photo[]>();
+  for (const p of photos) {
+    const key = `${p.buildingName}\u0000${p.roomNumber}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  // 여러 동이 섞일 때(현장 범위)만 동 이름을 붙인다
+  const manyBuildings = new Set(photos.map((p) => p.buildingName)).size > 1;
+
+  return (
+    <div className="flex flex-col gap-5">
+      {[...groups.values()].map((list) => {
+        const first = list[0];
+        return (
+          <section key={`${first.buildingName}-${first.roomNumber}`} className="flex flex-col gap-2">
+            <h3 className="flex items-baseline gap-2 border-b border-slate-200 pb-1 text-sm font-semibold">
+              {manyBuildings && `${first.buildingName} `}
+              {spaceLabel(first)}
+              <span className="font-normal text-slate-500">{list.length}장</span>
+            </h3>
+            <PhotoGrid photos={list} showSpace={false} onOpen={onOpen} empty="" />
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 /** 최신순 썸네일 (P-05). 좁은 패널(약 350px)에서는 두 줄 (P-07) */
