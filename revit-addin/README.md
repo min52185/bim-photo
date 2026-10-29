@@ -2,12 +2,12 @@
 
 Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍니다. 모델은 수정하지 않습니다 (결정 D-05).
 
-**현재 상태 (5단계)** — 방을 클릭하면 패널에 **방 번호 · 이름 · 층**이 뜹니다.
+**현재 상태** — 방을 클릭하면 패널에 **방 번호 · 이름 · 층**이 뜨고, 아래쪽 웹 화면에 그 방의 **사진 화면 주소**가 열립니다. 진짜 사진 화면은 11단계에서 만들고, 지금은 시험 서버의 자리 페이지가 뜹니다 (2026-10-29 Revit에서 확인).
 
 **설계 v2에서 추가할 것** ([진행 상황](../docs/roadmap.md))
 
 - 8단계: 프로젝트 번호로 현장 판별, Room 파라미터 `현장사진_동` · `현장사진_호` · `현장사진_공간종류` 읽기, 공간 목록 내보내기 (R-02 · R-03 · R-11 · R-12)
-- 13단계: 찾은 공간의 **사진 화면 주소**를 패널 안 웹 화면(WebView2)으로 열기 (R-17). 사진 목록 · 분류 탭 등은 웹의 사진 화면이 맡습니다 (결정 D-24)
+- 13단계: 패널 안 웹 화면(WebView2)을 실제 사이트의 **사진 화면**에 연결 (R-17). 웹 화면을 띄우는 부분은 미리 확인에서 만들어 두었습니다. 사진 목록 · 분류 탭 등은 웹의 사진 화면이 맡습니다 (결정 D-24)
 - 애드인은 v2에서도 모델과 서버 모두 **읽기만** 합니다. 모델을 바꾸는 것은 `모델 준비` 버튼뿐입니다 (결정 D-05, D-20, D-22)
 
 ## 필요한 것
@@ -34,6 +34,7 @@ Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍�
 
 ## Revit에서 확인하기
 
+0. 패널 아래쪽 웹 화면을 보려면 **시험 서버를 먼저 켭니다.** 저장소 맨 위 폴더에서 `node tools/aps/serve.mjs`. 사진 화면 자리 페이지는 Autodesk 키 없이도 뜹니다. 서버가 꺼져 있으면 패널에 "사진 화면을 열지 못했습니다"가 나옵니다
 1. Snowdon Towers를 엽니다
 2. 오른쪽에 **BIM 현장사진** 패널이 보입니다. 안 보이면 리본 **BIM 사진** 탭 → `사진 패널`
 3. 평면도나 3D 뷰에서 클릭해봅니다
@@ -56,7 +57,8 @@ Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍�
 |---|---|
 | `BimPhoto/App.cs` | Revit 시작 시 패널 · 리본 등록, 선택이 바뀌면 방을 찾아 패널 갱신 (`SelectionChanged`, 결정 D-06) |
 | `BimPhoto/RoomResolver.cs` | 무엇을 선택하든 방 찾기 (결정 D-07) |
-| `BimPhoto/PhotoPane.xaml(.cs)` | 오른쪽 패널 화면. 13단계에서 웹 사진 화면이 여기에 뜸 |
+| `BimPhoto/PhotoPane.xaml(.cs)` | 오른쪽 패널 화면. 아래쪽 웹 화면(WebView2)에 찾은 방의 사진 화면을 띄움 (결정 D-24). 문제가 생기면 `%APPDATA%\BimPhoto\webview-log.txt` |
+| `BimPhoto/PhotoPageUrl.cs` | 사진 화면 주소 만들기 (현장 코드 · 동 · Room 번호, 데이터 형식 12장). 사이트 주소는 환경 변수 `BIMPHOTO_WEB_URL`, 없으면 시험 서버 `http://localhost:3101` |
 | `BimPhoto/Commands.cs` | 리본 버튼 `사진 패널` · `위치 찍기`, 패널 버튼용 ExternalEvent |
 | `BimPhoto/BimPhoto.addin.template` | Revit 등록 파일 양식. 빌드 시 DLL 경로가 채워짐 |
 | `BimPhoto/BimPhoto.csproj` | 빌드 설정. Revit API 참조, 자동 등록 |
@@ -100,6 +102,7 @@ Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍�
 | 빌드 대상 | `net8.0-windows`, `UseWPF`, `x64` |
 | SDK | 9.0.320 으로 `net8.0-windows` 빌드 성공 |
 | 참조 | `RevitAPI.dll`, `RevitAPIUI.dll` — `C:\Program Files\Autodesk\Revit 2026\` 폴더, `Private=false` (복사하지 않음) |
+| 웹 화면 | Revit 2026 폴더의 `Microsoft.Web.WebView2.Core` · `.Wpf` 1.0.2478.35 참조, `Private=false`. Revit 2026.2 · 런타임 156.0.4314.50에서 표시 확인 (2026-10-29) |
 | 컴파일로 존재 확인한 API | `UIControlledApplication.SelectionChanged`, `SelectionChangedEventArgs.GetSelectedElements()` · `GetDocument()`, `RegisterDockablePane`, `IDockablePaneProvider`, `Room.Number`, `Document.GetRoomAtPoint`, `FamilyInstance.Room` · `ToRoom` · `FromRoom`, `Selection.PickObject(PointOnElement)` |
 
 Revit DLL이 참조하는 `System.Drawing` · `Microsoft.VisualBasic` 버전이 .NET 8과 달라 `MSB3277` 경고가 납니다. 실행에는 영향이 없어 `BimPhoto.csproj`에서 메시지로 낮춰 두었습니다.

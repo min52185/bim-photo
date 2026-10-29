@@ -1,6 +1,7 @@
 <Page x:Class="BimPhoto.PhotoPane"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
       Background="White"
       FontFamily="Malgun Gothic"
       FontSize="13">
@@ -18,7 +19,7 @@
     <Border DockPanel.Dock="Top" BorderBrush="#DDDDDD" BorderThickness="1" CornerRadius="6" Padding="12">
       <StackPanel>
         <TextBlock Text="선택한 방" Foreground="#666666" />
-        <TextBlock x:Name="RoomNumberText" Text="—" FontSize="32" FontWeight="Bold" />
+        <TextBlock x:Name="RoomNumberText" Text="—" FontSize="28" FontWeight="Bold" />
         <TextBlock x:Name="RoomNameText" Text="모델에서 방이나 벽 · 바닥 · 문을 클릭하세요" FontSize="14" TextWrapping="Wrap" />
         <TextBlock x:Name="LevelText" Foreground="#666666" />
         <TextBlock x:Name="SourceText" Foreground="#2563EB" Margin="0,8,0,0" TextWrapping="Wrap" />
@@ -26,15 +27,21 @@
       </StackPanel>
     </Border>
 
-    <!-- 확인용: 무엇을 선택했는지 -->
+    <!-- 확인용: 무엇을 선택했는지, 웹 화면 주소 -->
     <TextBlock DockPanel.Dock="Bottom" x:Name="ElementText" Foreground="#999999" FontSize="11"
-               TextWrapping="Wrap" Margin="0,10,0,0" />
+               TextWrapping="Wrap" Margin="0,6,0,0" />
+    <TextBlock DockPanel.Dock="Bottom" x:Name="UrlText" Foreground="#999999" FontSize="11"
+               TextWrapping="Wrap" Margin="0,8,0,0" />
 
-    <!-- 사진 목록 자리 (7단계) -->
-    <Border BorderBrush="#EEEEEE" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
-      <TextBlock Text="사진 목록은 7단계에서 서버와 연결됩니다"
-                 Foreground="#999999" TextWrapping="Wrap"
-                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+    <!-- 사진 화면 (웹, 결정 D-24). 웹 3D 보기의 옆 패널과 같은 화면 -->
+    <Border BorderBrush="#EEEEEE" BorderThickness="1" CornerRadius="6" Margin="0,12,0,0" MinHeight="240">
+      <Grid>
+        <!-- Collapsed로 두면 창이 안 만들어져 준비가 끝나지 않을 수 있어 Hidden -->
+        <wv2:WebView2 x:Name="Web" Visibility="Hidden" />
+        <TextBlock x:Name="WebStatus" Text="방을 클릭하면 여기에 사진 화면이 열립니다"
+                   Foreground="#999999" TextWrapping="Wrap" Margin="12"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Grid>
     </Border>
 
   </DockPanel>

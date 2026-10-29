@@ -20,6 +20,9 @@ http
         const expires_in = Math.floor((t.until - Date.now()) / 1000);
         return send(res, 200, "application/json", JSON.stringify({ access_token: t.access_token, expires_in }));
       }
+      // Revit 패널 웹 화면 시험용 사진 화면 자리 (결정 D-24). 진짜는 11단계에 web/ 에서
+      if (pathname.startsWith("/photos/"))
+        return send(res, 200, "text/html; charset=utf-8", readFileSync(join(here, "photos-placeholder.html")));
       if (pathname === "/model") {
         const { urn, siteCode, buildingCode } = readModel();
         return send(res, 200, "application/json", JSON.stringify({ urn, siteCode, buildingCode }));

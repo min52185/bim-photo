@@ -32,6 +32,15 @@
       <HintPath>$(RevitInstallDir)\RevitAPIUI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- 패널 안 웹 화면(결정 D-24). Revit 2026에 들어 있는 WebView2와 같은 것을 써야 버전이 부딪히지 않는다 -->
+    <Reference Include="Microsoft.Web.WebView2.Core">
+      <HintPath>$(RevitInstallDir)\Microsoft.Web.WebView2.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Web.WebView2.Wpf">
+      <HintPath>$(RevitInstallDir)\Microsoft.Web.WebView2.Wpf.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

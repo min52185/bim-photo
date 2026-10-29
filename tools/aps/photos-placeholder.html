@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사진 화면 자리</title>
+<!-- Revit 패널 웹 화면 시험용 (결정 D-24). 진짜 사진 화면(P-01 ~ P-07)은 11단계에 web/ 에서 만든다 -->
+<style>
+  body { margin: 0; padding: 14px; font: 13px/1.6 system-ui, "Malgun Gothic", sans-serif; color: #1f2328; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  .path { font-size: 18px; font-weight: 700; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-bottom: 1px solid #d8dee4; padding: 4px; }
+  td:first-child { color: #57606a; width: 70px; }
+  .note { margin-top: 12px; padding: 8px; background: #fff8c5; border-radius: 6px; }
+  .tabs span { display: inline-block; margin: 8px 4px 0 0; padding: 2px 8px; border: 1px solid #d0d7de; border-radius: 12px; color: #57606a; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+  <h1>사진 화면 (자리)</h1>
+  <div class="path" id="path"></div>
+  <table id="keys"></table>
+  <div class="tabs"><span>전체</span><span>시공</span><span>안전</span><span>품질</span></div>
+  <div class="note">
+    11단계에서 이 자리에 범위 · 분류 탭 · 사진 목록이 들어갑니다.<br>
+    지금은 Revit 패널 안에 웹 화면이 뜨는지, 방을 바꿀 때마다 주소가 바뀌는지 시험합니다.
+  </div>
+  <p id="time"></p>
+  <p><a href="/">3D 보기 시험 페이지 열기</a> (패널 안에서 3D가 도는지)</p>
+<script>
+  // 주소의 값은 화면에 글자로만 넣는다 (HTML로 해석하지 않음)
+  const site = decodeURIComponent(location.pathname.split("/")[2] || "");
+  const q = new URLSearchParams(location.search);
+  document.getElementById("path").textContent =
+    [site, q.get("b") && q.get("b") + "동", q.get("r")].filter(Boolean).join(" › ") || "(공간 없음)";
+  const table = document.getElementById("keys");
+  for (const [k, v] of [["현장", site], ["동", q.get("b")], ["Room 번호", q.get("r")], ["패널 모양", q.get("embed") === "1" ? "좁은 패널(embed=1)" : "보통"]]) {
+    const tr = table.insertRow();
+    tr.insertCell().textContent = k;
+    tr.insertCell().textContent = v || "—";
+  }
+  document.getElementById("time").textContent = "연 시각: " + new Date().toLocaleTimeString("ko-KR");
+</script>
+</body>
+</html>
