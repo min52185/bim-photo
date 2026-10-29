@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { assertSupabaseConfig, supabaseKey, supabaseUrl } from "./config";
 
@@ -9,6 +10,9 @@ import { assertSupabaseConfig, supabaseKey, supabaseUrl } from "./config";
  */
 export async function createClient() {
   assertSupabaseConfig();
+  // Supabase는 로그인 만료를 현재 시각(Date.now)으로 확인한다. Next.js 16이 쿠키만 들고 미리 그리는 단계에서
+  // 이 코드를 돌리면 "unstable value Date.now()" 오류가 나므로, 실제 요청 때만 이어서 실행되게 한다 (Next.js 문서 connection)
+  await connection();
   const cookieStore = await cookies();
 
   return createServerClient(supabaseUrl, supabaseKey, {

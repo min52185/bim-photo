@@ -74,6 +74,10 @@ npm run dev
 | `src/lib/supabase/client.ts` · `server.ts` | 브라우저용 · 서버용 Supabase 연결. 서버도 **요청한 사람의 로그인**으로 부름 (RLS 그대로) |
 | `src/lib/auth.ts` | 로그인한 사람 읽기 (`getCurrentUser`, `requireUser`) |
 | `src/lib/next-path.ts` | 로그인 뒤 돌아갈 주소(`?next=`) — 우리 사이트 안 주소만 받음 |
+| `src/lib/categories.ts` | 분류 탭 규칙 (조합별 탭, 합 = 전체, 접힌 묶음 — 데이터 형식 5장) |
+| `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |
+| `src/app/(site)/` | 위쪽 줄이 있는 일반 화면 묶음. 괄호 폴더라 주소에는 안 나타남 |
+| `src/app/photos/[site]/` | 사진 화면. Revit 패널에 들어가야 해서 `(site)` 밖에 두고, `embed=1`이 아닐 때만 위쪽 줄을 그림 |
 | `src/components/` | 위쪽 줄, 로그인 · 가입 상자, 아직 만들지 않은 화면 자리(`Planned`) |
 
 ### 주소
@@ -89,12 +93,13 @@ npm run dev
 | `/q/{code}` | QR 주소 (W-05) | 필요 | 자리만 (9단계) |
 | `/admin/{현장}` | 관리자 웹 (A-, V-07) | 필요 | 자리만 (10 · 12단계) |
 | `/invite/{token}` | 초대 받기 (A-03). 로그인 전에도 내용을 보여줌 | | 자리만 (10단계) |
-| `/photos/{현장}` | 사진 화면 (P-) — Revit 패널 · 3D 옆 패널 | 필요 | 자리만 (11단계) |
+| `/photos/{현장}` | 사진 화면 (P-01 ~ P-07) — Revit 패널 · 3D 옆 패널 | 필요 | **동작** (11단계) |
 | `/view/{현장}` | 웹 3D 보기 (V-) | 필요 | 자리만 (12단계) |
 
 ### Next.js 16에서 주의할 것
 
 - `create-next-app` 기본값대로 **Cache Components**가 켜져 있습니다. 로그인 정보(쿠키)를 읽는 컴포넌트는 반드시 `<Suspense>` 안에 둡니다. 밖에 두면 `npm run build`가 실패합니다. `src/app/sites/page.tsx`가 예시입니다
+- 서버에서 Supabase를 부를 때는 **`src/lib/supabase/server.ts`의 `createClient()`만** 씁니다. 안에 `await connection()`이 있어서, Supabase가 로그인 만료를 현재 시각으로 확인할 때 나는 "unstable value `Date.now()`" 오류를 막습니다 (2026-10-29에 실제로 났던 오류)
 - 인터넷의 예제는 대부분 `middleware.ts`를 쓰지만, 16부터는 `proxy.ts`입니다
 - `web/AGENTS.md`는 `next dev`가 만드는 파일입니다. 지우지 말고 같이 커밋합니다. 설치된 문서(`node_modules/next/dist/docs/`)를 먼저 보라는 안내입니다
 - 쿼리 결과 타입은 `.returns<T>()` 대신 `.overrideTypes<T, { merge: false }>()`를 씁니다 (supabase-js 2.118에서 `returns`는 사용 중단)

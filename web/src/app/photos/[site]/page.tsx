@@ -1,15 +1,123 @@
 import type { Metadata } from "next";
-import { Planned } from "@/components/planned";
+import Link from "next/link";
+import { Suspense } from "react";
+import { SiteHeader } from "@/components/site-header";
+import { requireUser } from "@/lib/auth";
+import { loadPhotoScreen, SCOPE_LABEL, type PhotoScreen as Screen, type Scope } from "@/lib/photos";
+import { PhotoBrowser } from "./photo-browser";
 
-export const metadata: Metadata = { title: "사진 화면" };
+export const metadata: Metadata = { title: "사진" };
 
-// 주소 /photos/{현장 코드}?b={동}&r={Room 번호}&scope=space&embed=1 (데이터 형식 12장)
-// Revit 패널과 3D 보기 옆 패널이 같이 띄우는 화면 (D-24)
-export default function PhotosPage() {
+// 사진 화면 (P-01 ~ P-07). 주소 /photos/{현장 코드}?b={동}&r={Room 번호}&scope=space&embed=1 (데이터 형식 12장)
+// Revit 패널과 3D 보기 옆 패널이 같이 띄운다 (D-24). embed=1 이면 위쪽 줄 없이 좁은 패널 모양 (P-07)
+export default function PhotosPage({ params, searchParams }: PageProps<"/photos/[site]">) {
   return (
-    <Planned title="사진 화면" step="11" requirements="P-01 ~ P-07">
-      <p>경로 · 범위(공간 / 호 / 층 / 동 / 현장) · 걸러 보기 · 분류 탭 · 사진 목록 · 크게 보기. `embed=1`이면 좁은 패널 모양.</p>
-      <p>로그인한 그 현장 구성원만 봅니다 (D-26).</p>
-    </Planned>
+    <Suspense fallback={<p className="p-4 text-sm text-slate-500">사진을 불러오는 중…</p>}>
+      <PhotoScreen params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[site]">, "params" | "searchParams">) {
+  const { site: siteCode } = await params;
+  const query = await searchParams;
+  const b = first(query.b);
+  const r = first(query.r);
+  const scope = first(query.scope);
+  const embed = first(query.embed) === "1";
+  // 처음 열 분류 탭 · 걸러 보기 (3D 보기에서 고른 조건, D-29)
+  const initial = { cat: first(query.cat), status: first(query.status), work: first(query.work) };
+
+  // 범위를 바꿔도 동 · Room 번호 · 처음 조건 · 패널 모양은 그대로 둔다 (다시 좁힐 수 있게)
+  const hrefFor = (s: string | undefined) => {
+    const q = Object.entries({ b, r, scope: s, ...initial, embed: embed ? "1" : undefined }).filter(
+      (e): e is [string, string] => Boolean(e[1]),
+    );
+    return `/photos/${encodeURIComponent(siteCode)}?${new URLSearchParams(q)}`;
+  };
+  await requireUser(hrefFor(scope));
+
+  const screen = await loadPhotoScreen(siteCode, { b, r, scope });
+
+  return (
+    <>
+      {!embed && <SiteHeader />}
+      <main className={`mx-auto flex w-full flex-1 flex-col gap-4 ${embed ? "p-3" : "max-w-5xl px-4 py-6"}`}>
+        {screen.kind === "ok" ? (
+          <>
+            <Breadcrumb screen={screen} hrefFor={hrefFor} />
+            <nav className="flex flex-wrap gap-1.5" aria-label="범위">
+              {screen.scopes.map((s) => (
+                <Link
+                  key={s}
+                  href={hrefFor(s)}
+                  className={`rounded-full border px-3 py-1 text-sm ${
+                    s === screen.scope ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  {SCOPE_LABEL[s]}
+                </Link>
+              ))}
+            </nav>
+            <PhotoBrowser photos={screen.photos} showSpace={screen.scope !== "space"} initial={initial} />
+            {screen.truncated && (
+              <p className="text-xs text-slate-500">최근 300장만 보여줍니다. 범위를 좁혀 보세요.</p>
+            )}
+          </>
+        ) : (
+          <NotFound screen={screen} />
+        )}
+      </main>
+    </>
+  );
+}
+
+type Ok = Extract<Screen, { kind: "ok" }>;
+
+/** 현장 › 동 › 층 › 호 › 공간. 단계를 누르면 그 범위로 넓어진다 (P-02) */
+function Breadcrumb({ screen, hrefFor }: { screen: Ok; hrefFor: (s: Scope) => string }) {
+  const { site, building, space, scope } = screen;
+  const steps: { scope: Scope; label: string }[] = [
+    { scope: "site", label: site.name },
+    ...(building ? [{ scope: "building" as const, label: building.name }] : []),
+    ...(space?.level ? [{ scope: "level" as const, label: space.level }] : []),
+    ...(space?.unit ? [{ scope: "unit" as const, label: `${space.unit}호` }] : []),
+    ...(space ? [{ scope: "space" as const, label: space.name }] : []),
+  ];
+  return (
+    <ol className="flex flex-wrap items-center gap-1 text-sm">
+      {steps.map((step, i) => (
+        <li key={step.scope} className="flex items-center gap-1">
+          {i > 0 && <span className="text-slate-400">›</span>}
+          {step.scope === scope ? (
+            <span className="font-semibold">{step.label}</span>
+          ) : (
+            <Link href={hrefFor(step.scope)} className="text-slate-600 underline-offset-2 hover:underline">
+              {step.label}
+            </Link>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 찾지 못한 이유 (데이터 형식 12장). 다른 현장이 있는지는 알려주지 않는다 (D-26) */
+function NotFound({ screen }: { screen: Exclude<Screen, Ok> }) {
+  const message =
+    screen.kind === "no-site"
+      ? `등록되지 않았거나 볼 권한이 없는 현장입니다 (${screen.siteCode})`
+      : screen.kind === "no-building"
+        ? `서버에 등록되지 않은 동입니다 (${screen.buildingCode}동). 관리자 웹에서 공간 등록을 다시 하세요`
+        : `서버에 등록되지 않은 공간입니다 (${screen.buildingCode}동 ${screen.roomNumber}). 관리자 웹에서 공간 등록을 다시 하세요`;
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <p>{message}</p>
+      {screen.kind === "no-site" && (
+        <p className="mt-2 text-amber-800">다른 계정으로 로그인했거나, 그 현장의 구성원이 아닐 수 있습니다.</p>
+      )}
+    </div>
   );
 }
