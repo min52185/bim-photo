@@ -95,7 +95,10 @@ npm run dev
 | `src/lib/field-location.ts` | 현장 웹의 현재 위치(폰에 저장, 30분) · QR 내용 해석 · QR로 위치 찾기 · 최근 공종 |
 | `src/lib/board.ts` | 보드판 합성 · 표시용(1920) · 썸네일(400) 만들기. 원본에는 그리지 않음 (D-09) |
 | `src/app/(site)/field/` | 사진 올리기 화면(`field-app.tsx`) · 화면 안 QR 찍기(`qr-scanner.tsx`, `@zxing/browser`) |
-| `src/lib/aps.ts` | Autodesk 보기 전용 토큰 받기 (서버 전용, `APS_CLIENT_SECRET`은 여기서만) |
+| `src/lib/aps.ts` | Autodesk 호출 (서버 전용, `APS_CLIENT_SECRET`은 여기서만) — 보기 전용 토큰, 올리기 서명 주소 · 완료, 변환 요청 · 상태 |
+| `src/lib/aps-viewer.ts` | 브라우저의 Autodesk 뷰어 — 3D 보기와 공간 자동 등록이 같이 씀. 모델의 Room을 공간 목록 모양으로 읽기 (층 이름 · 면적 ㎡ · 고유 ID) |
+| `src/lib/models.ts` | 3D 모델 기록 모양 · 올리기 전 검사(.rvt, 공유X, 2GB) · 하루 한도 안내 |
+| `src/app/(site)/admin/[site]/model/` | 3D 모델 올리기 화면 — 조각마다 서명 주소로 직접 PUT(진행률) → 변환 → 10초마다 상태 |
 | `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (섞인 사진 포함, D-29) · 옆 패널 주소 |
 | `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
 | `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |
@@ -116,12 +119,14 @@ npm run dev
 | `/q/{code}` | QR 주소 — 폰 기본 카메라로 찍으면 로그인 뒤 같은 위치로 (W-05) | 필요 | **동작** (9단계) |
 | `/manifest.webmanifest` · `/icon` · `/apple-icon` | 홈 화면에 추가 (W-16). 아이콘을 열면 `/field` | | **동작** (9단계) |
 | `/admin/{현장}` | 관리자 웹 — 구성원 · 초대 링크 (A-03) | 필요 · 관리자 | **동작** (10단계) |
-| `/admin/{현장}/spaces` | 공간 등록 — 공간 목록 파일 → 미리보기 → 등록 (A-01). 12단계에 모델 올리기 · 자동 등록 추가 | 필요 · 관리자 | **동작** (10단계) |
+| `/admin/{현장}/model` | 3D 모델 올리기 — .rvt 고르기 · 기본 동 → 올리기 · 변환 진행률 → 3D 보기에 연결 (V-05, V-07) | 필요 · 관리자 | **동작** (12단계) |
+| `/admin/{현장}/spaces` | 공간 등록 — 3D 모델에서 Room 읽기(자동, `?auto=1`이면 바로) 또는 공간 목록 파일 → 미리보기 → 등록 (A-01) | 필요 · 관리자 | **동작** (10 · 12단계) |
 | `/admin/{현장}/qr` | QR 출력 — 동 · 층 · 호로 골라 인쇄 (A-02) | 필요 · 관리자 | **동작** (10단계) |
 | `/invite/{token}` | 초대 받기 (A-03). 로그인 전에도 내용을 보여줌 | | **동작** (10단계) |
 | `/photos/{현장}` | 사진 화면 (P-01 ~ P-07) — Revit 패널 · 3D 옆 패널 | 필요 | **동작** (11단계) |
 | `/view/{현장}` | 웹 3D 보기 — 층 고르기 · 방 누르기 · 옆 패널 사진 화면 · 볼 사진 고르기 · 색칠 (V-01 ~ V-04, V-09) | 필요 | **동작** (12단계) |
 | `/api/aps/token` | 3D 보기용 Autodesk 보기 전용 토큰 (V-06). 비밀키는 서버에만 | 필요 | **동작** (12단계) |
+| `POST /api/models` · `POST /api/models/{id}/complete` · `GET /api/models/{id}` | 모델 올리기 시작(기록 + 서명 주소) · 완료(변환 요청) · 상태(변환이 끝나면 3D 모델로) — [데이터 형식 15장](../docs/data-model.md#15-모델-올리기--공간-자동-등록-결정-d-28) | 필요 · 관리자 | **동작** (12단계) |
 
 ### Next.js 16에서 주의할 것
 

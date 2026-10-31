@@ -17,6 +17,7 @@ export type SpaceRow = {
 
 export type PreparedSpaces = {
   rows: SpaceRow[];
+  noArea: string[];
   noBuilding: string[];
   noNumberOrName: string[];
   duplicates: string[];
@@ -28,6 +29,7 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "n
 
 /** 서버 함수 register_spaces 가 거부할 줄을 미리 빼고, 미리보기에 쓸 숫자를 센다 */
 export function prepareSpaces(input: unknown[], defaultBuilding = ""): PreparedSpaces {
+  const noArea: string[] = [];
   const noBuilding: string[] = [];
   const noNumberOrName: string[] = [];
   const candidates: SpaceRow[] = [];
@@ -46,7 +48,9 @@ export function prepareSpaces(input: unknown[], defaultBuilding = ""): PreparedS
       ...(typeof r.area_m2 === "number" && r.area_m2 > 0 && { area_m2: r.area_m2 }),
     };
     const label = `${row.room_number} ${row.name}`.trim() || "(빈 줄)";
-    if (!row.building_code) noBuilding.push(label);
+    // 배치되지 않았거나 면적이 0인 Room — 애드인은 파일에 넣지 않고, 모델에서 읽으면 면적 0으로 나온다
+    if (typeof r.area_m2 === "number" && !(r.area_m2 > 0)) noArea.push(label);
+    else if (!row.building_code) noBuilding.push(label);
     else if (!row.room_number || !row.name) noNumberOrName.push(label);
     else candidates.push(row);
   }
@@ -72,6 +76,7 @@ export function prepareSpaces(input: unknown[], defaultBuilding = ""): PreparedS
 
   return {
     rows,
+    noArea,
     noBuilding,
     noNumberOrName,
     duplicates,

@@ -471,11 +471,13 @@ https://<사이트 주소>/view/{site_code}
 | Room 이름 | `ID 데이터` › `이름` | 영어: `Name` |
 | 동 · 호 · 공간종류 | `ID 데이터` › `현장사진_동` · `현장사진_호` · `현장사진_공간종류` | 공유 매개변수라 언어와 상관없이 같은 이름 |
 | Room인지 | 숨김 속성 `CategoryId` = `-2000160` | 카테고리 이름("Revit 룸" / "Revit Rooms")은 언어마다 달라 번호로 판단 |
-| 층 | **서버 `spaces.level`** | 뷰어의 `구속조건` › `레벨` 값은 레벨 이름이 아니라 내부 참조 번호로 나와 쓰지 않음. 자동 공간 등록(15장)에서는 그 번호가 가리키는 레벨 요소의 이름을 읽어야 함 — **미리 확인할 것** |
-| 면적 · 고유 ID | (자동 공간 등록용) | 면적 단위, Revit 고유 ID(`externalId`)가 그대로 나오는지 — **미리 확인할 것** |
+| 층 | 3D 보기: **서버 `spaces.level`**. 자동 등록(15장): `구속조건` › `레벨` | `레벨`(Level) 속성이 둘 있음 — 숨은 `__internalref__` › `Level`은 레벨 요소 번호, `구속조건` › `레벨`은 이름(`L3`). 숨은 쪽을 건너뛰고 읽음 (2026-10-30 확인) |
+| 면적 | `치수` › `면적` (Area) | 숫자와 단위(`units`)가 따로 옴. Snowdon은 `squareFeet` → ㎡로 바꿔 소수 둘째 자리 (308-02: 88.37ft² → 8.21㎡, 애드인과 같음) |
+| 고유 ID | 항목의 `externalId` | Revit UniqueId 그대로. `getBulkProperties`의 `propFilter`에 `externalId`를 넣어야 같이 옴 |
 
 - Room이 들어 있는 3D 뷰는 **master view**입니다. Snowdon은 `New Construction`(공정 이름)과 `Legends` 두 개가 있어, 보조 공정(`Legends`)이 아닌 쪽을 엽니다
 - 층 고르기용 층 목록(AECModelData)은 Snowdon에서 18개가 나옵니다
+- 자동 등록 방식으로 읽은 Snowdon Room 56개는 애드인 내보내기 파일과 번호 · 이름 · 층 · 호 · 공간종류 · 면적 · 고유 ID가 모두 같았습니다 (2026-10-30, `tools/aps/upload-check.html`과 `web/src/lib/aps-viewer.ts`)
 
 ### 환경 변수 (사이트 서버 쪽에만, 저장소에 올리지 않음)
 
@@ -541,6 +543,9 @@ https://<사이트 주소>/invite/{token}
 - 서버가 쓰는 Autodesk 권한(`bucket:create` · `bucket:read` · `data:read` · `data:write` · `data:create`)은 서버 안에서만 씁니다. 브라우저가 받는 것은 그 파일 조각에만 쓸 수 있는 서명 주소(60분)와 보기 토큰뿐입니다
 - `models` 행은 서버가 **관리자 본인의 로그인**으로 씁니다. Supabase 비밀키를 쓰지 않습니다
 - 화면을 닫아도 변환은 Autodesk 쪽에서 계속됩니다. 다시 열면 5번부터 이어서 상태를 읽습니다
+- 3번에서 조각 올리기가 (3번씩 다시 해도) 실패하면 화면이 관리자 로그인으로 `failed` + 이유를 남깁니다. 90분이 지나도 `uploading`이면 5번이 `failed`로 바꿉니다 (화면을 닫았거나 연결이 끊김, 서명 주소는 60분)
+- 브라우저 직접 올리기(CORS): Autodesk 저장소의 서명 주소는 어느 사이트에서든 PUT을 받습니다 (2026-10-30 확인 — `localhost`, `bim-photo.vercel.app`)
+- 화면: 관리자 웹 **3D 모델** 탭(`/admin/{현장}/model`). 변환이 끝나면 **공간 등록** 탭의 [모델에서 공간 읽기]로 이어집니다
 - Snowdon은 변환에 약 12분 걸렸습니다 (2026-10-29)
 
 ### 공간 자동 등록 (A-01)

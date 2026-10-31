@@ -8,6 +8,7 @@
 | `supabase.mjs` | `--register`가 쓰는 서버 호출 — 현장 관리자 본인 로그인으로 `models` 추가 · 상태 갱신 (비밀키 없음) |
 | `check-model.mjs` | 변환 결과에 **층 정보**와 **Room 속성**(번호 · `현장사진_동 · 호 · 공간종류`)이 있는지 확인 |
 | `serve.mjs` + `viewer-check.html` | 내 컴퓨터에서 뷰어를 띄워 층 고르기 · 방 클릭 · 색칠을 눈으로 확인 |
+| `serve.mjs` + `upload-check.html` | <http://localhost:3101/upload-check> — 브라우저에서 서명 주소로 직접 올리기(CORS, 64KB 시험 조각은 확인 뒤 지움)와 뷰어에서 Room의 층 · 면적 · 고유 ID 읽기 확인 (모델 올리기 미리 확인) |
 | `aps.mjs` | 공용 (토큰, API 호출) |
 | `model.local.json` | 마지막으로 올린 모델 정보. 자동으로 생기고 저장소에 올라가지 않음 |
 

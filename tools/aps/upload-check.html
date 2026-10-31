@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>모델 올리기 · Room 읽기 미리 확인</title>
+<link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css">
+<script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 420px; height: 100vh; }
+  #viewer { position: relative; }
+  #side { overflow: auto; padding: 12px; border-left: 1px solid #ddd; }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="viewer"></div>
+<div id="side">
+  <h3>모델 올리기 · Room 읽기 미리 확인 (결정 D-28)</h3>
+  <pre id="log"></pre>
+</div>
+<script>
+// 미리 확인 두 가지 (roadmap "웹에서 모델 올리기 · Room 읽기 미리 확인")
+// 1. 브라우저에서 서명 주소(signeds3upload)로 Autodesk 저장소에 직접 PUT 이 되는지 (CORS)
+// 2. 뷰어에서 Room 의 층 이름 · 면적(단위) · 고유 ID(externalId)를 읽을 수 있는지
+// 결과는 화면과 window.result 에 남긴다
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $("log").textContent += s + "\n"; };
+const result = (window.result = { upload: null, rooms: null });
+const ROOM_CATEGORY_ID = "-2000160";
+const DEMO = ["302", "308-01", "308-02", "309-01", "309-02"];
+
+uploadCheck().catch((e) => { result.upload = { ok: false, error: String(e.message || e) }; log("올리기 실패: " + (e.message || e)); });
+roomCheck().catch((e) => { result.rooms = { ok: false, error: String(e.message || e) }; log("Room 읽기 실패: " + (e.message || e)); });
+
+// ---------- 1. 직접 올리기 ----------
+async function uploadCheck() {
+  const start = await fetch("/upload-test/start", { method: "POST" }).then(json);
+  // 실제 모델처럼 바이너리 조각 하나 (64KB). 내용은 상관없고 CORS 만 본다
+  const body = new Uint8Array(64 * 1024).map((_, i) => i % 251);
+  const put = await fetch(start.url, { method: "PUT", body });
+  log(`PUT ${put.status} (${location.origin} → Autodesk 저장소)`);
+  if (!put.ok) throw new Error(`PUT HTTP ${put.status}`);
+  const done = await fetch("/upload-test/finish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: start.key, uploadKey: start.uploadKey }),
+  }).then(json);
+  result.upload = { ok: true, origin: location.origin, putStatus: put.status, ...done };
+  log(`올리기 확인 끝: 크기 ${done.size} · 지움 ${done.deleted}`);
+}
+
+// ---------- 2. Room 읽기 ----------
+async function roomCheck() {
+  const model = await fetch("/model").then(json);
+  await new Promise((resolve) => Autodesk.Viewing.Initializer({
+    env: "AutodeskProduction2",
+    api: "streamingV2",
+    getAccessToken: (done) => fetch("/token").then(json).then((t) => done(t.access_token, t.expires_in)),
+  }, resolve));
+  const viewer = new Autodesk.Viewing.GuiViewer3D($("viewer"));
+  viewer.start();
+  const doc = await new Promise((ok, no) => Autodesk.Viewing.Document.load("urn:" + model.urn, ok, (c, m) => no(new Error(`${c} ${m || ""}`))));
+  const masters = doc.getRoot().search({ type: "geometry", role: "3d" }).filter((v) => v.isMasterView());
+  const node = masters.find((v) => !/legend/i.test(v.data.name)) || masters[0];
+  const started = performance.now();
+  // 속성만 있으면 되므로 형상(GEOMETRY_LOADED)이 아니라 속성 트리(OBJECT_TREE_CREATED)를 기다린다
+  const treeReady = new Promise((r) => viewer.addEventListener(Autodesk.Viewing.OBJECT_TREE_CREATED_EVENT, r, { once: true }));
+  await viewer.loadDocumentNode(doc, node);
+  await treeReady;
+  const treeMs = Math.round(performance.now() - started);
+  log(`속성 트리 준비 ${treeMs}ms`);
+
+  const ids = await new Promise((ok, no) => viewer.search(ROOM_CATEGORY_ID, ok, no, ["CategoryId"], { searchHidden: true }));
+  const all = await bulk(viewer, ids, null);
+  const rooms = all.filter((it) => String(prop(it, "CategoryId")?.displayValue) === ROOM_CATEGORY_ID);
+  log(`Room ${rooms.length}개 (검색 ${ids.length}개)`);
+
+  // 데모 공간 하나의 전체 속성 — 이름 · 단위 · 형식을 그대로 본다
+  const sample = rooms.find((it) => String(prop(it, "번호", "Number")?.displayValue) === "308-02") || rooms[0];
+  const sampleProps = sample.properties.map((p) => ({
+    group: p.displayCategory, name: p.displayName, attr: p.attributeName,
+    value: p.displayValue, type: p.type, units: p.units, hidden: p.hidden,
+  }));
+
+  // 층: 레벨 속성이 둘 있다 — 숨은 __internalref__ › Level 은 레벨 요소 번호, 구속조건 › 레벨 은 이름 (2026-10-30 확인)
+  const levelRef = (it) => it.properties.find((p) => p.displayCategory === "__internalref__" && p.attributeName === "Level");
+  const levelProp = (it) => prop(it, "레벨", "Level");
+
+  const demo = rooms
+    .filter((it) => DEMO.includes(String(prop(it, "번호", "Number")?.displayValue)))
+    .map((it) => {
+      const lv = levelProp(it), area = prop(it, "면적", "Area");
+      return {
+        number: prop(it, "번호", "Number")?.displayValue,
+        name: prop(it, "이름", "Name")?.displayValue,
+        externalId: it.externalId,
+        level: { name: lv?.displayValue, group: lv?.displayCategory, ref: levelRef(it)?.displayValue },
+        area: { value: area?.displayValue, units: area?.units, type: area?.type, precision: area?.precision },
+        unit: prop(it, "현장사진_호")?.displayValue,
+        spaceType: prop(it, "현장사진_공간종류")?.displayValue,
+        building: prop(it, "현장사진_동")?.displayValue,
+      };
+    });
+  const zeroArea = rooms.filter((it) => !(Number(prop(it, "면적", "Area")?.displayValue) > 0)).length;
+  const noExternal = rooms.filter((it) => !it.externalId).length;
+  const levels = [...new Set(rooms.map((it) => levelProp(it)?.displayValue))];
+  result.rooms = { ok: true, treeMs, count: rooms.length, levels, zeroArea, noExternal, demo, sampleProps };
+  log(JSON.stringify({ ...result.rooms, sampleProps: undefined }, null, 1));
+}
+
+function bulk(viewer, ids, propFilter) {
+  return new Promise((ok, no) => viewer.model.getBulkProperties(ids, propFilter ? { propFilter } : {}, ok, no));
+}
+// 숨은 참조 속성(__internalref__)은 건너뛴다 — web/src/lib/aps-viewer.ts 의 propOf 와 같음
+function prop(item, ...names) {
+  return item.properties.find((p) => p.displayCategory !== "__internalref__" && (names.includes(p.displayName) || names.includes(p.attributeName)));
+}
+async function json(res) {
+  if (!res.ok) throw new Error(`${res.url} HTTP ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+</script>
+</body>
+</html>

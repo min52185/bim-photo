@@ -5,6 +5,7 @@ import { getMembership, type Membership } from "@/lib/sites";
 
 const TABS = [
   { key: "members", label: "구성원", path: "" },
+  { key: "model", label: "3D 모델", path: "/model" },
   { key: "spaces", label: "공간 등록", path: "/spaces" },
   { key: "qr", label: "QR 출력", path: "/qr" },
 ] as const;

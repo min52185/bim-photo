@@ -2,52 +2,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Autodesk 뷰어는 전역 스크립트(Autodesk · THREE)라 타입이 없다 */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
 import { countByRoom, photosUrl, roomKey, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
 
-// 3D 보기 미리 확인(tools/aps/viewer-check.html)에서 확인한 설정 그대로 (데이터 형식 13장)
-const VIEWER = "https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*";
-const ROOM_CATEGORY_ID = "-2000160"; // OST_Rooms — 카테고리 이름은 언어마다 달라 번호로 찾는다
 const PHOTO_COLOR = [0.98, 0.45, 0.09]; // 사진 있는 공간 — 주황
 const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑 (--color-brand)
-
-declare global {
-  interface Window {
-    Autodesk?: any;
-    THREE?: any;
-  }
-}
-
-// 뷰어 스크립트는 한 번만 불러오고 한 번만 초기화한다 (개발 모드에서 화면이 두 번 그려져도)
-let ready: Promise<void> | null = null;
-function viewerReady() {
-  ready ??= new Promise<void>((resolve, reject) => {
-    const css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = `${VIEWER}/style.min.css`;
-    document.head.appendChild(css);
-    const js = document.createElement("script");
-    js.src = `${VIEWER}/viewer3D.min.js`;
-    js.onerror = () => reject(new Error("Autodesk 뷰어를 불러오지 못했습니다. 인터넷 연결을 확인하세요"));
-    js.onload = () =>
-      window.Autodesk.Viewing.Initializer(
-        {
-          env: "AutodeskProduction2",
-          api: "streamingV2",
-          // 비밀키는 서버에만 — 브라우저는 로그인한 상태로 보기 전용 토큰만 받는다 (V-06)
-          getAccessToken: (done: (token: string, expires: number) => void) =>
-            fetch("/api/aps/token")
-              .then((r) => r.json())
-              .then((t) => done(t.access_token, t.expires_in)),
-        },
-        () => resolve(),
-      );
-    document.head.appendChild(js);
-  });
-  return ready;
-}
 
 type ModelRoom = { dbId: number; b: string; r: string; box: any };
 type Label = { key: string; x: number; y: number; n: number };
@@ -131,10 +93,7 @@ export function ModelViewer({
         Av.Document.load(
           "urn:" + urn,
           async (doc: any) => {
-            // master view = Revit 공정별 전체 3D. Room이 들어 있다. 보조 공정("Legends")보다 실제 공정을 고름
-            const views = doc.getRoot().search({ type: "geometry", role: "3d" });
-            const masters = views.filter((v: any) => v.isMasterView());
-            const node = masters.find((v: any) => !/legend/i.test(v.data.name)) ?? masters[0] ?? views[0];
+            const node = masterViewOf(doc);
             try {
               await doc.downloadAecModelData(); // 층 목록 (V-02)
             } catch {
