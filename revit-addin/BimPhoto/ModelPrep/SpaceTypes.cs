@@ -12,7 +12,7 @@ public static class SpaceTypes
     public static string[] All { get; } =
     [
         "거실", "침실", "주방", "화장실", "현관", "발코니", "다용도실", "드레스룸",
-        "복도", "계단실", "엘리베이터홀", "기계실", "주차장", "기타",
+        "복도", "계단실", "엘리베이터홀", "기계실", "주차장", "피트", "옥상", "외부", "PD실", "EPS실", "TPS실", "기타",
     ];
 
     // 공용부로 보는 이름 → 공간종류
@@ -23,12 +23,48 @@ public static class SpaceTypes
         (new Regex("elev|엘리베이터|승강", RegexOptions.IgnoreCase), "엘리베이터홀"),
         (new Regex("machine|mech|기계", RegexOptions.IgnoreCase), "기계실"),
         (new Regex("parking|garage|주차", RegexOptions.IgnoreCase), "주차장"),
+        (new Regex("\\bpit\\b|피트", RegexOptions.IgnoreCase), "피트"),
+        (new Regex("\\broof\\b|옥상|옥탑|지붕", RegexOptions.IgnoreCase), "옥상"),
         (new Regex("lobby|로비|hall\\b|홀", RegexOptions.IgnoreCase), "기타"),
     ];
+
+    // 세대 안 실 이름 → 공간종류. 이런 이름의 Room은 이미 실별로 나뉜 것이다 (결정 D-30)
+    private static readonly (Regex Pattern, string Type)[] RoomRules =
+    [
+        (new Regex("거실|living", RegexOptions.IgnoreCase), "거실"),
+        (new Regex("침실|안방|bed ?room", RegexOptions.IgnoreCase), "침실"),
+        (new Regex("주방|식당|kitchen|dining", RegexOptions.IgnoreCase), "주방"),
+        (new Regex("욕실|화장실|bath|toilet|restroom|\\bwc\\b", RegexOptions.IgnoreCase), "화장실"),
+        (new Regex("현관|entry|foyer", RegexOptions.IgnoreCase), "현관"),
+        (new Regex("발코니|베란다|balcony", RegexOptions.IgnoreCase), "발코니"),
+        (new Regex("다용도|세탁|utility|laundry", RegexOptions.IgnoreCase), "다용도실"),
+        (new Regex("드레스|옷방|dress|closet", RegexOptions.IgnoreCase), "드레스룸"),
+    ];
+
+    // 공간 안의 기구 · 가구 이름으로 알 수 있는 것. 주방 싱크대 · 식기세척기도 위생기구라서 이름으로 가른다
+    private static readonly Regex BathFixture =
+        new("toilet|water ?closet|\\bwc\\b|urinal|bath|\\btub\\b|shower|변기|욕조|샤워", RegexOptions.IgnoreCase);
+    private static readonly Regex KitchenFixture =
+        new("kitchen|sink|dishwasher|\\brange\\b|stove|cooktop|\\boven\\b|refrigerator|싱크|주방|식기|레인지|오븐|냉장고", RegexOptions.IgnoreCase);
+    private static readonly Regex BedFurniture = new("\\bbed|침대", RegexOptions.IgnoreCase);
+    private static readonly Regex WardrobeFurniture = new("wardrobe|closet|옷장|드레스", RegexOptions.IgnoreCase);
+    private static readonly Regex ElevatorEquipment = new("elevator|엘리베이터|승강기|\\be/?v\\b", RegexOptions.IgnoreCase);
 
     /// <summary>공용부 이름이면 그 공간종류, 아니면 null</summary>
     public static string? CommonTypeOf(string roomName) =>
         CommonRules.FirstOrDefault(r => r.Pattern.IsMatch(roomName)).Type;
+
+    /// <summary>세대 안 실 이름이면 그 공간종류, 아니면 null</summary>
+    public static string? RoomTypeOf(string roomName) =>
+        RoomRules.FirstOrDefault(r => r.Pattern.IsMatch(roomName)).Type;
+
+    /// <summary>패밀리 · 유형 이름에서 공간의 단서를 읽는다</summary>
+    public static SpaceFlags FlagsOf(string familyAndType) => new(
+        BathFixture.IsMatch(familyAndType),
+        KitchenFixture.IsMatch(familyAndType),
+        BedFurniture.IsMatch(familyAndType),
+        WardrobeFurniture.IsMatch(familyAndType),
+        ElevatorEquipment.IsMatch(familyAndType));
 
     public static bool IsKnown(string type) => All.Contains(type);
 

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:BimPhoto.ModelPrep"
         Title="BIM 현장사진 — 모델 준비"
-        Width="1000" Height="660" MinWidth="760" MinHeight="460"
+        Width="1180" Height="720" MinWidth="820" MinHeight="520"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
         FontFamily="Malgun Gothic" FontSize="13">
@@ -11,7 +11,7 @@
   <DockPanel Margin="14">
 
     <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="#444444" Margin="0,0,0,10">
-      아래 내용을 확인하고 <Bold>적용</Bold>을 누르면 모델이 바뀝니다. 적용한 뒤에도 <Bold>Ctrl+Z 한 번</Bold>으로 전부 되돌릴 수 있습니다.
+      타입마다 공간 이름만 확인하고 <Bold>적용</Bold>을 누르면 같은 타입 세대 전체가 바뀝니다. 적용한 뒤에도 <Bold>Ctrl+Z 한 번</Bold>으로 전부 되돌릴 수 있습니다.
     </TextBlock>
 
     <!-- ① 프로젝트 정보 -->
@@ -25,6 +25,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Grid.Column="0" Text="현장 코드 (프로젝트 번호)" VerticalAlignment="Center" />
@@ -34,12 +35,9 @@
         <TextBlock Grid.Row="1" Grid.Column="0" Text="동 (건물 이름)" VerticalAlignment="Center" />
         <TextBox Grid.Row="1" Grid.Column="1" x:Name="BuildingBox" Margin="0,2" />
         <TextBlock Grid.Row="1" Grid.Column="2" x:Name="BuildingNow" Foreground="#888888" Margin="10,0,0,0" VerticalAlignment="Center" />
-      </Grid>
-    </GroupBox>
 
-    <!-- ② 공유 매개변수 -->
-    <GroupBox DockPanel.Dock="Top" Header="② 공유 매개변수" Padding="8" Margin="0,0,0,8">
-      <TextBlock x:Name="ParamsText" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="3" x:Name="ParamsText" Foreground="#888888" Margin="0,4,0,0" TextWrapping="Wrap" />
+      </Grid>
     </GroupBox>
 
     <!-- 버튼 -->
@@ -49,31 +47,106 @@
     </StackPanel>
 
     <!-- 알림 -->
-    <TextBlock DockPanel.Dock="Bottom" x:Name="NoticeText" Foreground="#A16207" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="70" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+      <TextBlock x:Name="NoticeText" Foreground="#A16207" TextWrapping="Wrap" />
+    </ScrollViewer>
 
-    <!-- ③ 공간 -->
-    <GroupBox Header="③ 공간 — 표에서 바로 고칠 수 있습니다. 체크를 끄면 그 줄은 적용하지 않습니다" Padding="4">
-      <DataGrid x:Name="RowsGrid"
-                AutoGenerateColumns="False"
-                CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
-                HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                HorizontalGridLinesBrush="#EEEEEE" RowHeight="26">
-        <DataGrid.Columns>
-          <DataGridCheckBoxColumn Header="적용" Width="45"
-                                  Binding="{Binding Apply, UpdateSourceTrigger=PropertyChanged}" />
-          <DataGridTextColumn Header="구분" Width="70" IsReadOnly="True" Binding="{Binding Kind, Mode=OneWay}" />
-          <DataGridTextColumn Header="지금 번호" Width="80" IsReadOnly="True" Binding="{Binding CurrentNumber, Mode=OneWay}" />
-          <DataGridTextColumn Header="새 번호" Width="90" Binding="{Binding NewNumber}" />
-          <DataGridTextColumn Header="이름" Width="120" Binding="{Binding Name}" />
-          <DataGridTextColumn Header="호" Width="60" Binding="{Binding Unit}" />
-          <DataGridComboBoxColumn Header="공간종류" Width="110"
-                                  SelectedItemBinding="{Binding SpaceType}"
-                                  ItemsSource="{x:Static local:SpaceTypes.All}" />
-          <DataGridTextColumn Header="면적㎡" Width="60" IsReadOnly="True" Binding="{Binding AreaText, Mode=OneWay}" />
-          <DataGridTextColumn Header="확인할 점" Width="*" IsReadOnly="True" Binding="{Binding Note, Mode=OneWay}" />
-        </DataGrid.Columns>
-      </DataGrid>
-    </GroupBox>
+    <!-- 요약 -->
+    <TextBlock DockPanel.Dock="Top" x:Name="SummaryText" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+    <!-- ② 공간 -->
+    <TabControl x:Name="Tabs">
+
+      <TabItem x:Name="TypesTab" Header="세대 타입">
+        <Grid Margin="4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="210" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="260" />
+          </Grid.ColumnDefinitions>
+
+          <!-- 타입 목록 -->
+          <ListBox x:Name="TypeList" Grid.Column="0" SelectionChanged="OnTypeSelected">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal" Margin="0,3">
+                  <CheckBox IsChecked="{Binding Apply}" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="끄면 이 타입은 적용하지 않습니다" />
+                  <TextBlock Text="{Binding Title}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <!-- 대표 세대의 공간 -->
+          <DockPanel Grid.Column="1" Margin="8,0">
+            <TextBlock DockPanel.Dock="Top" x:Name="UnitsText" Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <DataGrid x:Name="PartsGrid"
+                      AutoGenerateColumns="False" SelectionMode="Single"
+                      CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                      HorizontalGridLinesBrush="#EEEEEE" RowHeight="26"
+                      SelectionChanged="OnPartSelected">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="" Width="28" IsReadOnly="True" Binding="{Binding Mark, Mode=OneWay}" />
+                <DataGridCheckBoxColumn Header="적용" Width="45"
+                                        Binding="{Binding Apply, UpdateSourceTrigger=PropertyChanged}" />
+                <DataGridTextColumn Header="이름" Width="95" Binding="{Binding Name}" />
+                <DataGridComboBoxColumn Header="공간종류" Width="95"
+                                        SelectedItemBinding="{Binding SpaceType}"
+                                        ItemsSource="{x:Static local:SpaceTypes.All}" />
+                <DataGridTextColumn Header="면적㎡" Width="55" IsReadOnly="True" Binding="{Binding AreaText, Mode=OneWay}" />
+                <DataGridTextColumn Header="확인할 점" Width="*" IsReadOnly="True" Binding="{Binding Note, Mode=OneWay}" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </DockPanel>
+
+          <!-- 평면 그림 -->
+          <DockPanel Grid.Column="2">
+            <TextBlock DockPanel.Dock="Top" Text="대표 세대 평면 — 줄을 고르면 파란색으로 표시됩니다" Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <Border BorderBrush="#DDDDDD" BorderThickness="1" Background="White">
+              <Canvas x:Name="PlanCanvas" ClipToBounds="True" SizeChanged="OnPlanResized" />
+            </Border>
+          </DockPanel>
+        </Grid>
+      </TabItem>
+
+      <TabItem x:Name="ExceptionsTab" Header="예외">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+            <TextBlock VerticalAlignment="Center" Foreground="#555555"
+                       Text="어느 타입에도 묶이지 않은 Room과 소속 미정 공간입니다. 기본으로 꺼 두었으니 세대가 맞으면 켜세요   " />
+            <Button Content="선택한 줄 켜기" Padding="8,2" Tag="on" Click="OnToggleExceptions" />
+            <Button Content="선택한 줄 끄기" Padding="8,2" Margin="6,0,0,0" Tag="off" Click="OnToggleExceptions" />
+          </StackPanel>
+          <DataGrid x:Name="ExceptionsGrid" />
+        </DockPanel>
+      </TabItem>
+
+      <TabItem x:Name="CommonsTab" Header="공용부">
+        <DataGrid x:Name="CommonsGrid" Margin="4" />
+      </TabItem>
+
+      <TabItem x:Name="EmptyTab" Header="Room 없는 공간">
+        <DockPanel Margin="4">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+            <TextBlock VerticalAlignment="Center" Foreground="#555555"
+                       Text="벽으로 닫혔는데 Room이 없는 곳입니다. 이름을 찾은 곳만 켜 두었습니다. 나머지는 이름을 적고 켜세요   " />
+            <Button Content="선택한 줄 켜기" Padding="8,2" Tag="on" Click="OnToggleEmpty" />
+            <Button Content="선택한 줄 끄기" Padding="8,2" Margin="6,0,0,0" Tag="off" Click="OnToggleEmpty" />
+          </StackPanel>
+          <DataGrid x:Name="EmptyGrid" />
+        </DockPanel>
+      </TabItem>
+
+      <TabItem x:Name="ExistingTab" Header="실별 Room">
+        <DockPanel Margin="4">
+          <TextBlock DockPanel.Dock="Top" Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,6"
+                     Text="이름이 욕실 · 침실처럼 이미 실별로 나뉜 Room입니다. 나누지 않고 호 · 공간종류만 채웁니다. 호는 번호 앞부분에서 뽑았습니다" />
+          <DataGrid x:Name="ExistingGrid" />
+        </DockPanel>
+      </TabItem>
+
+    </TabControl>
 
   </DockPanel>
 </Window>

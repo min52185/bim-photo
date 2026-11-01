@@ -94,9 +94,11 @@ Revit에서 방을 클릭하면 그 방 사진을 오른쪽 패널에 보여줍�
 | `BimPhoto/BimPhoto.addin.template` | Revit 등록 파일 양식. 빌드 시 DLL 경로가 채워짐 |
 | `BimPhoto/BimPhoto.csproj` | 빌드 설정. Revit API 참조, 자동 등록 |
 | `BimPhoto/ModelPrep/SharedParams.cs` | 공유 매개변수 3개 — 고정 GUID, Room에 붙이기 |
-| `BimPhoto/ModelPrep/SpaceTypes.cs` | 공간종류 목록, 이름 → 종류 규칙 |
-| `BimPhoto/ModelPrep/PrepPlanner.cs` | 분석 — 빈 영역 시험 배치 → 문 연결 → 위생기구 → 되돌리고 미리보기 표 만들기 |
-| `BimPhoto/ModelPrep/PrepWindow.xaml(.cs)` | 미리보기 창 — 표에서 고치고 적용 |
+| `BimPhoto/ModelPrep/SpaceTypes.cs` | 공간종류 목록, 이름 → 종류 규칙, 기구 · 가구 이름 → 공간의 단서 |
+| `BimPhoto/ModelPrep/PrepLogic.cs` | 판단 규칙 (Revit API 없음) — 영역의 소속, 공간 순서 · 이름 추정, 타입 묶기, Room 없는 공간의 이름 · 번호 (결정 D-30, D-31) |
+| `BimPhoto/ModelPrep/PrepPlanner.cs` | 분석 — 층마다 빈 영역 시험 배치 → 경계 · 문 · 기구 읽기 → 되돌리고 타입 · 예외 · 공용부 · 실별 Room으로 나눠 미리보기 만들기 |
+| `BimPhoto/ModelPrep/ScopeWindow.xaml(.cs)` | 모델 전체 검사 전 층 고르기, Room 없는 공간만 찾기 |
+| `BimPhoto/ModelPrep/PrepWindow.xaml(.cs)` | 미리보기 창 — 타입마다 공간 표 · 평면 그림, 예외 · Room 없는 공간 · 공용부 · 실별 Room 탭. 타입에서 고친 값을 세대 줄 전체로 옮겨 적용 |
 | `BimPhoto/ModelPrep/PrepApplier.cs` | 적용 — 세 단계를 한 묶음으로, Ctrl+Z 한 번 |
 
 **모델을 바꾸는 코드는 `ModelPrep/`의 모델 준비 명령에만 있습니다** (결정 D-22). 사진 보기와 내보내기 명령은 모두 `TransactionMode.ReadOnly`이고, 여기에 트랜잭션을 추가하지 마세요.

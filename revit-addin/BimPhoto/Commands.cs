@@ -45,14 +45,28 @@ public class PrepareModelCommand : IExternalCommand
 
         try
         {
-            List<Room> rooms = PrepPlanner.PickRooms(uidoc);
-            if (rooms.Count == 0)
+            // 아무것도 선택하지 않았으면 모델 전체, 선택했으면 그것만 (결정 D-30)
+            var selected = uidoc.Selection.GetElementIds();
+            bool auto = selected.Count == 0;
+            List<Room> rooms = auto ? PrepPlanner.AllRooms(doc) : RoomResolver.RoomsFromSelection(doc, selected);
+            if (!auto && rooms.Count == 0)
             {
-                TaskDialog.Show(Title, "고른 Room이 없습니다.\n\n나눌 세대와 공용부를 룸 일람표에서 선택하거나, 버튼을 누른 뒤 안쪽 바닥을 클릭하세요.");
+                TaskDialog.Show(Title, "선택한 것에서 Room을 찾지 못했습니다.\n\n선택을 풀고(Esc) 누르면 모델 전체를 검사합니다.");
                 return Result.Cancelled;
             }
+            List<Level>? emptyOnly = null;
+            if (auto)
+            {
+                var scope = new ScopeWindow(doc, rooms);
+                new WindowInteropHelper(scope).Owner = uiapp.MainWindowHandle;
+                if (scope.ShowDialog() != true)
+                    return Result.Cancelled;
+                rooms = scope.SelectedRooms;
+                if (scope.EmptyOnly)
+                    emptyOnly = scope.SelectedLevels;
+            }
 
-            PrepPlan plan = PrepPlanner.Analyze(doc, rooms);
+            PrepPlan plan = PrepPlanner.Analyze(doc, rooms, auto, emptyOnly);
             var window = new PrepWindow(plan);
             new WindowInteropHelper(window).Owner = uiapp.MainWindowHandle;
             if (window.ShowDialog() != true)

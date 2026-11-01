@@ -100,7 +100,7 @@ internal static class PrepApplier
         // 새 공간에도 이름표를 붙인다 — 원래 세대 Room에 이름표가 있던 뷰에, 같은 이름표 유형으로
         var tagViews = new FilteredElementCollector(doc)
             .OfCategory(BuiltInCategory.OST_RoomTags).WhereElementIsNotElementType()
-            .Cast<RoomTag>()
+            .OfType<RoomTag>()   // 이 범주에는 진짜 이름표가 아닌 패밀리 인스턴스도 섞여 있을 수 있다
             .Where(t => t.Room is not null)
             .GroupBy(t => t.Room.Id.Value)
             .ToDictionary(g => g.Key, g => g.Select(t => (View: t.OwnerViewId, Type: t.GetTypeId())).Distinct().ToList());

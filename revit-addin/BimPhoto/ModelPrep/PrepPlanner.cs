@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
-using Autodesk.Revit.UI;
-using Autodesk.Revit.UI.Selection;
 
 namespace BimPhoto.ModelPrep;
 
@@ -15,7 +14,8 @@ namespace BimPhoto.ModelPrep;
 public sealed class PrepRow
 {
     public bool Apply { get; set; } = true;
-    public string Kind { get; init; } = "";          // 세대 / 새 공간 / 공용부
+    public string Kind { get; init; } = "";          // 세대 / 새 공간 / 공용부 / 실별 Room / 소속 미정 / Room 없는 공간
+    public string Level { get; init; } = "";
     public string CurrentNumber { get; init; } = "";
     public string NewNumber { get; set; } = "";
     public string Name { get; set; } = "";
@@ -36,6 +36,36 @@ public sealed class PrepRow
     internal ElementId? UnitRoomId { get; init; }           // 새 공간 줄: 어느 세대에서 나왔는지
 }
 
+/// <summary>세대 타입 안의 공간 하나. 여기서 고친 값이 같은 타입 세대 전체에 들어간다 (결정 D-30)</summary>
+public sealed class PrepTypePart
+{
+    public int Index { get; init; }
+    public bool Apply { get; set; }
+    public string Name { get; set; } = "";
+    public string SpaceType { get; set; } = "";
+    public double AreaM2 { get; init; }
+    public string Note { get; init; } = "";
+
+    public string Mark => Index < 20 ? ((char)(0x2460 + Index)).ToString() : (Index + 1).ToString();
+    public string AreaText => AreaM2.ToString("0.0");
+
+    internal PlanPoint Center { get; init; }
+    internal List<PlanPoint> Outline { get; init; } = [];
+    internal List<PrepRow> Rows { get; } = [];
+}
+
+/// <summary>같은 구조 세대의 묶음. 대표 세대(맨 앞 세대)의 공간을 보여준다</summary>
+public sealed class PrepType
+{
+    public string Code { get; init; } = "";
+    public bool Apply { get; set; } = true;
+    public List<string> Units { get; init; } = [];
+    public List<PrepTypePart> Parts { get; init; } = [];
+
+    public string Title => $"{Code}타입 · {Units.Count}세대 · 공간 {Parts.Count}개";
+    public string UnitsText => string.Join(", ", Units.Take(12)) + (Units.Count > 12 ? $" 외 {Units.Count - 12}세대" : "");
+}
+
 public sealed class PrepPlan
 {
     public string SiteCode { get; set; } = "";
@@ -43,8 +73,16 @@ public sealed class PrepPlan
     public string CurrentSiteCode { get; init; } = "";
     public string CurrentBuildingCode { get; init; } = "";
     public List<string> MissingParams { get; init; } = [];
-    public List<PrepRow> Rows { get; } = [];
     public List<string> Notices { get; } = [];
+
+    /// <summary>적용할 모든 줄. 아래 묶음들은 이 줄을 화면에 나눠 보여준다</summary>
+    public List<PrepRow> Rows { get; } = [];
+    public List<PrepType> Types { get; } = [];
+    public List<PrepRow> Exceptions { get; } = [];
+    public List<PrepRow> Commons { get; } = [];
+    public List<PrepRow> ExistingRooms { get; } = [];
+    public List<PrepRow> EmptySpaces { get; } = [];
+    public int PreparedCount { get; set; }
 
     /// <summary>표에 없는 다른 Room들이 쓰는 번호 — 새 번호와 겹치면 안 됨</summary>
     public HashSet<string> OtherNumbers { get; } = [];
@@ -55,13 +93,15 @@ public sealed class PrepPlan
 /// <summary>
 /// 무엇을 바꿀지 계산한다. 모델은 바꾸지 않는다 — 시험은 끝나면 되돌린다.
 ///
-/// 세대를 나누는 방법 (결정 D-13 "문 기준", D-22)
+/// 세대를 나누는 방법 (결정 D-13, D-22, D-30)
 ///   1. 세대 Room 안에 있는데 "룸 경계"가 꺼진 벽(욕실 벽 등)을 찾아 시험으로 켠다
 ///   2. 그 층에서 벽으로 막혔는데 Room이 없는 빈 영역마다 Room을 시험으로 넣는다
-///   3. 문 양쪽에 어떤 Room이 있는지 보고(위치 계산 + Revit의 문 양쪽 방 정보),
-///      세대 Room에서 문으로 이어지는 빈 영역을 그 세대 소속으로 본다
-///   4. 위생기구(변기 · 세면대 등)가 있는 영역은 화장실로 추정한다
-///   5. 시험을 모두 되돌리고, 결과를 미리보기 표와 분석 기록 파일로 남긴다
+///   3. 영역의 소속을 정한다 — 나누기 전 세대 Room 안에 있었으면 그 세대, 그 밖은 문이 한 세대로만 이어질 때 그 세대,
+///      여러 세대로 이어지면 소속 미정 (SpaceOwnership)
+///   4. 위생기구 · 가구로 공간의 단서를 모으고, 이름을 추정한다 (UnitLayout)
+///   5. 시험을 모두 되돌리고, 같은 구조 세대를 타입으로 묶어 미리보기로 보여준다. 분석 기록 파일도 남긴다
+///
+/// 어느 세대 소속도 아닌 영역(코어의 PD · 계단 등)은 안의 문자 · 내용물로 이름을 찾아 따로 보여준다 (결정 D-31)
 /// </summary>
 internal static class PrepPlanner
 {
@@ -69,41 +109,33 @@ internal static class PrepPlanner
     private const double MinAreaFt2 = 1.0 / SqFtToM2;     // 1㎡보다 작은 빈 영역(샤프트 등)은 무시
     private const double LiftFt = 1.0;
     private const double DoorSideMarginFt = 0.5;
+    private const double FixtureHeightFt = 10.0;          // 그 층의 기구 · 가구로 볼 높이
 
-    // 욕실을 알려주는 위생기구. 주방 싱크대 · 식기세척기도 위생기구라서 이름으로 가른다
-    private static readonly Regex BathroomFixture =
-        new("toilet|water ?closet|\\bwc\\b|urinal|bath|tub|shower|변기|욕조|샤워", RegexOptions.IgnoreCase);
+    // 공간의 단서가 되는 기구 · 가구
+    private static readonly BuiltInCategory[] FixtureCategories =
+    [
+        BuiltInCategory.OST_PlumbingFixtures, BuiltInCategory.OST_Casework,
+        BuiltInCategory.OST_Furniture, BuiltInCategory.OST_SpecialityEquipment, BuiltInCategory.OST_GenericModel,
+    ];
 
     public static string LogPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BimPhoto", "prep-log.txt");
 
-    /// <summary>선택한 요소가 있으면 그걸로, 없으면 찍게 해서 Room을 고른다</summary>
-    public static List<Room> PickRooms(UIDocument uidoc)
-    {
-        Document doc = uidoc.Document;
-        var selected = uidoc.Selection.GetElementIds();
-        if (selected.Count > 0)
-            return RoomResolver.RoomsFromSelection(doc, selected);
+    /// <summary>모델에 배치된 Room 전부</summary>
+    public static List<Room> AllRooms(Document doc) =>
+        new FilteredElementCollector(doc)
+            .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
+            .OfType<Room>()
+            .Where(r => r.Location is not null && r.Area > 0)
+            .ToList();
 
-        try
-        {
-            IList<Reference> picks = uidoc.Selection.PickObjects(
-                ObjectType.PointOnElement,
-                "나눌 세대와 공용부의 안쪽 바닥을 하나씩 클릭하고, 위쪽의 [완료]를 누르세요");
-            return picks
-                .Select(p => RoomResolver.FromPoint(doc, p.GlobalPoint, "").Room)
-                .OfType<Room>()
-                .GroupBy(r => r.Id.Value)
-                .Select(g => g.First())
-                .ToList();
-        }
-        catch (Autodesk.Revit.Exceptions.OperationCanceledException)
-        {
-            return [];
-        }
-    }
-
-    public static PrepPlan Analyze(Document doc, List<Room> picked)
+    /// <param name="picked">검사할 Room</param>
+    /// <param name="auto">
+    /// true면 모델 전체 검사 — 이미 준비한 Room은 건너뛰고, 혼자인 구조는 예외로 꺼 둔다.
+    /// false면 사람이 고른 Room이므로 모두 세대나 공용부로 다룬다
+    /// </param>
+    /// <param name="emptyOnly">주면 이 층들의 Room 없는 공간만 찾는다. 기존 Room과 벽은 건드리지 않는다 (결정 D-31)</param>
+    public static PrepPlan Analyze(Document doc, List<Room> picked, bool auto, List<Level>? emptyOnly = null)
     {
         ProjectInfo info = doc.ProjectInformation;
         var plan = new PrepPlan
@@ -112,180 +144,404 @@ internal static class PrepPlanner
             CurrentBuildingCode = info.BuildingName?.Trim() ?? "",
             MissingParams = SharedParams.Missing(doc),
         };
-        plan.SiteCode = plan.CurrentSiteCode.Length > 0 ? plan.CurrentSiteCode : "SNOWDON";
-        plan.BuildingCode = plan.CurrentBuildingCode.Length > 0 ? plan.CurrentBuildingCode : "101";
+        // 비어 있으면 미리보기에서 사람이 적는다 — 다른 현장 코드가 들어가지 않게 기본값을 두지 않는다
+        plan.SiteCode = plan.CurrentSiteCode;
+        plan.BuildingCode = plan.CurrentBuildingCode;
 
+        var clock = Stopwatch.StartNew();
         var log = plan.Log;
         log.Add($"BIM 현장사진 — 모델 준비 분석 기록   {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         log.Add($"모델: {doc.PathName}");
         log.Add($"프로젝트 번호 '{plan.CurrentSiteCode}', 건물 이름 '{plan.CurrentBuildingCode}'");
         log.Add($"Room에 없는 공유 매개변수: {(plan.MissingParams.Count == 0 ? "없음" : string.Join(", ", plan.MissingParams))}");
-        log.Add($"고른 Room: {string.Join(", ", picked.Select(r => $"{r.Number} {NameOf(r)} (id {r.Id.Value})"))}");
+        log.Add($"{(auto ? "모델 전체 검사" : "고른 Room")}: {picked.Count}개");
+
+        // 이미 쓰는 번호 — 새 번호가 겹치지 않게
+        var usedNumbers = new FilteredElementCollector(doc)
+            .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
+            .OfType<Room>().Select(r => r.Number).ToHashSet();
+
+        if (emptyOnly is not null)
+        {
+            Phase phase = MainPhase(doc);
+            foreach (Level level in emptyOnly.OrderBy(l => l.Elevation))
+            {
+                try
+                {
+                    SplitResult split = TrialSplit(doc, level, phase, [], log);
+                    AddEmptyRows(plan, split, level.Name, usedNumbers);
+                    plan.Notices.AddRange(split.Notices);
+                }
+                catch (Exception ex)
+                {
+                    plan.Notices.Add($"{level.Name}: 분석하지 못해 뺐습니다 — {ex.Message}");
+                    log.Add($"[{level.Name}] 분석 실패: {ex}");
+                }
+            }
+            return Finish(doc, plan, clock);
+        }
 
         var rooms = picked.Where(r => r.Location is not null && r.Area > 0).ToList();
         if (rooms.Count < picked.Count)
             plan.Notices.Add($"배치되지 않았거나 면적이 0인 Room {picked.Count - rooms.Count}개는 뺐습니다");
 
-        // Room.Name은 "이름 번호"를 합친 값이라 이름 매개변수로 판단한다
-        var units = rooms.Where(r => SpaceTypes.CommonTypeOf(NameOf(r)) is null).ToList();
-        var commons = rooms.Except(units).ToList();
-
-        // 이미 쓰는 번호 — 새 번호가 겹치지 않게
-        var usedNumbers = new FilteredElementCollector(doc)
-            .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
-            .Cast<Room>().Select(r => r.Number).ToHashSet();
-
-        foreach (var group in units.GroupBy(r => (r.LevelId.Value, PhaseOf(r).Value)))
+        if (auto)
         {
-            Room first = group.First();
-            var split = TrialSplit(doc, first.Level, (Phase)doc.GetElement(PhaseOf(first)), group.ToList(), log);
-            foreach (Room unit in group)
-            {
-                UnitSplit s = split.TryGetValue(unit.Id.Value, out var found)
-                    ? found
-                    : new UnitSplit([], [], 0, unit.Area, false, [], "");
-                AddUnitRows(plan, unit, s, usedNumbers);
-            }
-            plan.Notices.AddRange(split.Notices);
+            int before = rooms.Count;
+            rooms = rooms.Where(r => !SpaceTypes.IsKnown(SharedParams.Get(r, SharedParams.SpaceType))).ToList();
+            plan.PreparedCount = before - rooms.Count;
         }
 
-        var grouped = plan.Rows.Where(r => r.GroupIds.Count > 0).Select(r => $"{r.Unit}호").ToList();
-        if (grouped.Count > 0)
-            plan.Notices.Add($"{string.Join(" · ", grouped)}는 모델 그룹 안에 있어, 적용하면 이 세대만 그룹을 풉니다 (같은 그룹의 다른 세대는 그대로). "
-                             + "원하지 않으면 그 세대의 '새 공간' 줄 체크를 끄세요");
+        // Room.Name은 "이름 번호"를 합친 값이라 이름 매개변수로 판단한다
+        var commons = rooms.Where(r => SpaceTypes.CommonTypeOf(NameOf(r)) is not null).ToList();
+        var existing = auto ? rooms.Except(commons).Where(r => SpaceTypes.RoomTypeOf(NameOf(r)) is not null).ToList() : [];
+        var units = rooms.Except(commons).Except(existing).ToList();
+
+        var analyses = new List<UnitAnalysis>();
+        foreach (var group in units.GroupBy(r => (r.LevelId.Value, PhaseOf(r).Value)).OrderBy(g => g.First().Level?.Elevation ?? 0))
+        {
+            Room first = group.First();
+            try
+            {
+                SplitResult split = TrialSplit(doc, first.Level, (Phase)doc.GetElement(PhaseOf(first)), group.ToList(), log);
+                foreach (Room unit in group.OrderBy(r => r.Number, StringComparer.Ordinal))
+                    if (split.TryGetValue(unit.Id.Value, out var found))
+                        analyses.Add(UnitAnalysis.Of(unit, found));
+                plan.Notices.AddRange(split.Notices);
+                AddUndecidedRows(plan, split, first.Level?.Name ?? "");
+                if (auto)
+                    AddEmptyRows(plan, split, first.Level?.Name ?? "", usedNumbers);
+                else if (split.Empty.Count > 0)
+                    plan.Notices.Add($"{first.Level?.Name}: 고른 세대와 이어지지 않은 빈 영역 {split.Empty.Count}개는 건드리지 않습니다");
+            }
+            catch (Exception ex)
+            {
+                // 한 층의 문제 때문에 전체 분석이 멈추지 않게 그 층만 뺀다
+                plan.Notices.Add($"{first.Level?.Name}: 분석하지 못해 뺐습니다 — {ex.Message}");
+                log.Add($"[{first.Level?.Name}] 분석 실패: {ex}");
+            }
+        }
+
+        AddTypes(plan, analyses, usedNumbers, auto);
+
+        int grouped = analyses.Count(a => a.Split.GroupIds.Count > 0);
+        if (grouped > 0)
+            plan.Notices.Add($"세대 {grouped}개는 모델 그룹 안에 있어 적용하면 그룹을 풉니다. 설계 원본이 아니라 사진용 복사본에서 하세요");
 
         foreach (Room room in commons)
         {
             string name = NameOf(room);
             string type = SpaceTypes.CommonTypeOf(name) ?? "기타";
             string current = SharedParams.Get(room, SharedParams.SpaceType);
-            plan.Rows.Add(new PrepRow
+            var row = new PrepRow
             {
                 Kind = "공용부",
+                Level = room.Level?.Name ?? "",
                 CurrentNumber = room.Number,
                 NewNumber = room.Number,
                 // 영문 이름(Corridor)은 "3층 복도"처럼 한글로 바꿔 보드판 · 패널에서 읽기 쉽게
-                Name = SpaceTypes.HasHangul(name) ? name : $"{SpaceTypes.FloorLabel(room.Level?.Name ?? "")} {type}",
+                Name = SpaceTypes.HasHangul(name) || type == "기타" ? name : $"{SpaceTypes.FloorLabel(room.Level?.Name ?? "")} {type}",
                 Unit = "",
                 SpaceType = SpaceTypes.IsKnown(current) ? current : type,
                 AreaM2 = room.Area * SqFtToM2,
                 RoomId = room.Id,
-            });
+            };
+            plan.Rows.Add(row);
+            plan.Commons.Add(row);
         }
+
+        // 이미 실별로 나뉜 Room — 나누지 않고 호 · 공간종류만 채운다. 호를 못 뽑으면 꺼 두고 사람이 적는다
+        foreach (Room room in existing)
+        {
+            string unit = UnitLayout.UnitFromNumber(room.Number);
+            var row = new PrepRow
+            {
+                Apply = unit.Length > 0,
+                Kind = "실별 Room",
+                Level = room.Level?.Name ?? "",
+                CurrentNumber = room.Number,
+                NewNumber = room.Number,
+                Name = NameOf(room),
+                Unit = unit,
+                SpaceType = SpaceTypes.RoomTypeOf(NameOf(room)) ?? "기타",
+                AreaM2 = room.Area * SqFtToM2,
+                RoomId = room.Id,
+                Note = unit.Length > 0 ? "" : "번호에서 호를 찾지 못했습니다. 호를 적고 켜세요",
+            };
+            plan.Rows.Add(row);
+            plan.ExistingRooms.Add(row);
+        }
+
+        return Finish(doc, plan, clock);
+    }
+
+    /// <summary>표에 없는 Room의 번호를 모으고 분석 기록을 남긴다</summary>
+    private static PrepPlan Finish(Document doc, PrepPlan plan, Stopwatch clock)
+    {
+        var log = plan.Log;
+
+        // 이름을 찾은 공간을 위로
+        var empties = plan.EmptySpaces.OrderByDescending(r => r.Apply).ToList();
+        plan.EmptySpaces.Clear();
+        plan.EmptySpaces.AddRange(empties);
 
         var inPlan = plan.Rows.Where(r => r.RoomId is not null).Select(r => r.RoomId!.Value).ToHashSet();
         foreach (Room other in new FilteredElementCollector(doc)
-                     .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().Cast<Room>())
+                     .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>())
         {
             if (!inPlan.Contains(other.Id.Value) && !string.IsNullOrEmpty(other.Number))
                 plan.OtherNumbers.Add(other.Number);
         }
 
         log.Add("");
+        log.Add($"[세대 타입] {plan.Types.Count}개, 예외 줄 {plan.Exceptions.Count}개, 공용부 {plan.Commons.Count}개, 실별 Room {plan.ExistingRooms.Count}개, Room 없는 공간 {plan.EmptySpaces.Count}개(이름 찾음 {plan.EmptySpaces.Count(r => r.Apply)}), 이미 준비됨 {plan.PreparedCount}개");
+        foreach (PrepType t in plan.Types)
+            log.Add($"  {t.Title}: {string.Join(", ", t.Units)} — {string.Join(" / ", t.Parts.Select(p => $"{p.Name} {p.AreaText}㎡"))}");
+
+        log.Add("");
         log.Add("[미리보기 표]");
         foreach (PrepRow r in plan.Rows)
-            log.Add($"  {r.Kind} {r.CurrentNumber} → {r.NewNumber} {r.Name} / 호 {r.Unit} / {r.SpaceType} / {r.AreaText}㎡ / 벽 {r.WallIds.Count}개 / {r.Note}");
+            log.Add($"  {r.Kind} {r.CurrentNumber} → {r.NewNumber} {r.Name} / 호 {r.Unit} / {r.SpaceType} / {r.AreaText}㎡ / 벽 {r.WallIds.Count}개 / 적용 {r.Apply} / {r.Note}");
+        log.Add("");
+        log.Add($"분석에 걸린 시간: {clock.Elapsed.TotalSeconds:0.0}초");
 
         if (WriteLog(log))
             plan.Notices.Add($"분석 기록: {LogPath}");
         return plan;
     }
 
-    private sealed record Part(FoundSpace? Space, double AreaFt2, bool HasFixture);
-
-    private static void AddUnitRows(PrepPlan plan, Room unit, UnitSplit split, HashSet<string> used)
+    /// <summary>세대 하나의 분석 결과. 세대 Room에 남는 영역과 새로 나뉜 영역을 번호 순서로 놓는다</summary>
+    private sealed class UnitAnalysis
     {
-        string unitCode = SharedParams.Get(unit, SharedParams.Unit);
-        if (unitCode.Length == 0)
-            unitCode = unit.Number;
-        string currentType = SharedParams.Get(unit, SharedParams.SpaceType);
+        public required Room Unit { get; init; }
+        public required string Code { get; init; }
+        public required UnitSplit Split { get; init; }
+        public required List<SpacePart> Ordered { get; init; }
+        public required SpacePart Main { get; init; }
+        public required Dictionary<SpacePart, FoundSpace> Found { get; init; }
 
-        // 나누지 않는 경우 — 번호 · 호 · 공간종류만 정리
-        if (split.Found.Count == 0)
+        public static UnitAnalysis Of(Room unit, UnitSplit split)
         {
-            bool alreadyNumbered = Regex.IsMatch(unit.Number, $"^{Regex.Escape(unitCode)}-\\d{{2}}$");
-            string mainNumber = alreadyNumbered ? unit.Number : $"{unitCode}-01";
-            used.Add(mainNumber);
-            plan.Rows.Add(new PrepRow
+            string code = SharedParams.Get(unit, SharedParams.Unit);
+            if (code.Length == 0)
+                code = unit.Number;
+
+            SpacePart main = PartOf(split.UnitAreaFt2, split.UnitFlags, true, split.UnitLoops);
+            var found = split.Found.ToDictionary(f => PartOf(f.AreaFt2, f.Flags, f.HasDoor, f.Loops));
+            List<SpacePart> ordered = UnitLayout.Ordered(found.Keys.Prepend(main));
+            UnitLayout.Name(ordered);
+
+            // 나누지 않는 세대 — 번호 · 호 · 공간종류만 정리
+            if (split.Found.Count == 0)
             {
-                Kind = "세대",
-                CurrentNumber = unit.Number,
-                NewNumber = mainNumber,
-                Name = SpaceTypes.IsKnown(currentType) ? NameOf(unit) : "거실",
-                Unit = unitCode,
-                SpaceType = SpaceTypes.IsKnown(currentType) ? currentType : "거실",
-                AreaM2 = unit.Area * SqFtToM2,
-                RoomId = unit.Id,
-                Note = split.InteriorWalls > 0
-                    ? $"세대 안 벽 {split.InteriorWalls}개를 찾았지만 문으로 이어진 공간이 없어 나누지 않음 — 분석 기록을 확인하세요"
-                    : "나눌 빈 영역 없음 — 세대 안에 벽이 없습니다",
-            });
-            return;
+                string currentType = SharedParams.Get(unit, SharedParams.SpaceType);
+                if (SpaceTypes.IsKnown(currentType))
+                    (main.Name, main.SpaceType) = (NameOf(unit), currentType);
+                main.Note = split.InteriorWalls > 0
+                    ? $"세대 안 벽 {split.InteriorWalls}개를 찾았지만 나뉜 공간이 없어 나누지 않음 — 분석 기록을 확인하세요"
+                    : "나눌 빈 영역 없음 — 세대 안에 벽이 없습니다";
+            }
+            return new UnitAnalysis { Unit = unit, Code = code, Split = split, Ordered = ordered, Main = main, Found = found };
         }
 
-        // 나누는 경우 — 기존 Room(나눈 뒤 남는 영역)과 새 공간에 역할을 정한다
-        //   가장 넓은 곳이 거실(주방 싱크대가 있어도), 변기 · 욕조 · 샤워가 있으면 욕실, 나머지는 사람이 확인
-        var parts = new List<Part> { new(null, split.UnitAreaFt2, split.UnitHasFixture) };
-        parts.AddRange(split.Found.Select(f => new Part(f, f.AreaFt2, f.HasFixture)));
-        Part living = parts.OrderByDescending(p => p.AreaFt2).First();
-
-        var ordered = new List<Part> { living };
-        ordered.AddRange(parts.Where(p => p != living && p.HasFixture).OrderByDescending(p => p.AreaFt2));
-        ordered.AddRange(parts.Where(p => p != living && !p.HasFixture).OrderByDescending(p => p.AreaFt2));
-
-        int bathrooms = parts.Count(p => p != living && p.HasFixture), bathNo = 0;
-        int next = NextSuffix(used, unitCode);
-        foreach (Part p in ordered)
+        private static SpacePart PartOf(double areaFt2, SpaceFlags flags, bool hasDoor, List<List<PlanPoint>> loops)
         {
-            string number;
-            do { number = $"{unitCode}-{next++:00}"; } while (used.Contains(number));
-            used.Add(number);
-
-            (string name, string type, string note) =
-                p == living ? ("거실", "거실", "")
-                : p.HasFixture ? (bathrooms > 1 ? $"욕실{++bathNo}" : "욕실", "화장실", "변기 · 욕조 · 샤워가 있어 화장실로 추정")
-                : ("공간", "기타", "이름 · 공간종류를 확인하세요");
-
-            if (p.Space is null)
+            List<PlanPoint> outer = PlanGeometry.Outer(loops);
+            return new SpacePart
             {
-                string split1 = $"세대 안 벽 {split.WallsToBound.Count}개의 룸 경계를 켜고 공간 {split.Found.Count + 1}개로 나눔";
-                if (split.GroupIds.Count > 0)
-                    split1 += $" · 적용하면 이 세대의 그룹({split.GroupNames})을 풉니다";
-                plan.Rows.Add(new PrepRow
+                AreaM2 = areaFt2 * SqFtToM2,
+                Flags = flags,
+                HasDoor = hasDoor,
+                Outline = outer,
+                Center = PlanGeometry.Center(outer),
+            };
+        }
+    }
+
+    /// <summary>같은 구조 세대를 타입으로 묶고 줄을 만든다. 전체 검사에서 혼자인 구조는 예외로 꺼 둔다</summary>
+    private static void AddTypes(PrepPlan plan, List<UnitAnalysis> analyses, HashSet<string> used, bool auto)
+    {
+        int index = 0;
+        foreach (List<UnitAnalysis> group in UnitLayout.GroupTypes(analyses, a => a.Ordered))
+        {
+            if (auto && group.Count < 2)
+            {
+                List<PrepRow> rows = UnitRows(group[0], used);
+                foreach (PrepRow r in rows)
+                    r.Apply = false;
+                plan.Rows.AddRange(rows);
+                plan.Exceptions.AddRange(rows);
+                continue;
+            }
+
+            UnitAnalysis sample = group[0];
+            var type = new PrepType
+            {
+                Code = UnitLayout.TypeCode(index++),
+                Units = group.Select(a => a.Code).ToList(),
+                Parts = sample.Ordered.Select((p, i) => new PrepTypePart
+                {
+                    Index = i,
+                    Apply = UnitLayout.ApplyByDefault(p),
+                    Name = p.Name,
+                    SpaceType = p.SpaceType,
+                    AreaM2 = p.AreaM2,
+                    Note = p.Note,
+                    Center = p.Center,
+                    Outline = p.Outline,
+                }).ToList(),
+            };
+            foreach (UnitAnalysis a in group)
+            {
+                List<PrepRow> rows = UnitRows(a, used);
+                plan.Rows.AddRange(rows);
+                for (int i = 0; i < rows.Count; i++)
+                    type.Parts[i].Rows.Add(rows[i]);
+            }
+            plan.Types.Add(type);
+        }
+    }
+
+    /// <summary>세대 하나의 줄. 공간 순서(Ordered)와 같은 순서로 만든다 — 번호도 이 순서로 매긴다</summary>
+    private static List<PrepRow> UnitRows(UnitAnalysis a, HashSet<string> used)
+    {
+        Room unit = a.Unit;
+        UnitSplit split = a.Split;
+        string level = unit.Level?.Name ?? "";
+
+        if (split.Found.Count == 0)
+        {
+            bool alreadyNumbered = Regex.IsMatch(unit.Number, $"^{Regex.Escape(a.Code)}-\\d{{2}}$");
+            string mainNumber = alreadyNumbered ? unit.Number : $"{a.Code}-01";
+            used.Add(mainNumber);
+            return
+            [
+                new PrepRow
                 {
                     Kind = "세대",
+                    Level = level,
+                    CurrentNumber = unit.Number,
+                    NewNumber = mainNumber,
+                    Name = a.Main.Name,
+                    Unit = a.Code,
+                    SpaceType = a.Main.SpaceType,
+                    AreaM2 = a.Main.AreaM2,
+                    RoomId = unit.Id,
+                    Note = a.Main.Note,
+                },
+            ];
+        }
+
+        var rows = new List<PrepRow>();
+        int next = NextSuffix(used, a.Code);
+        foreach (SpacePart p in a.Ordered)
+        {
+            string number;
+            do { number = $"{a.Code}-{next++:00}"; } while (used.Contains(number));
+            used.Add(number);
+
+            if (p == a.Main)
+            {
+                string note = $"세대 안 벽 {split.WallsToBound.Count}개의 룸 경계를 켜고 공간 {split.Found.Count + 1}개로 나눔";
+                if (split.GroupIds.Count > 0)
+                    note += $" · 적용하면 이 세대의 그룹({split.GroupNames})을 풉니다";
+                rows.Add(new PrepRow
+                {
+                    Kind = "세대",
+                    Level = level,
                     CurrentNumber = unit.Number,
                     NewNumber = number,
-                    Name = name,
-                    Unit = unitCode,
-                    SpaceType = type,
-                    AreaM2 = p.AreaFt2 * SqFtToM2,
+                    Name = p.Name,
+                    Unit = a.Code,
+                    SpaceType = p.SpaceType,
+                    AreaM2 = p.AreaM2,
                     RoomId = unit.Id,
                     WallIds = split.WallsToBound,
                     GroupIds = split.GroupIds,
-                    Note = note.Length > 0 ? $"{split1} · {note}" : split1,
+                    Note = p.Note.Length > 0 ? $"{note} · {p.Note}" : note,
                 });
             }
             else
             {
-                plan.Rows.Add(new PrepRow
+                FoundSpace space = a.Found[p];
+                rows.Add(new PrepRow
                 {
+                    Apply = UnitLayout.ApplyByDefault(p),
                     Kind = "새 공간",
+                    Level = level,
                     CurrentNumber = "—",
                     NewNumber = number,
-                    Name = name,
-                    Unit = unitCode,
-                    SpaceType = type,
-                    AreaM2 = p.AreaFt2 * SqFtToM2,
-                    CircuitPoint = p.Space.Point,
-                    LevelId = p.Space.LevelId,
-                    PhaseId = p.Space.PhaseId,
+                    Name = p.Name,
+                    Unit = a.Code,
+                    SpaceType = p.SpaceType,
+                    AreaM2 = p.AreaM2,
+                    CircuitPoint = space.Point,
+                    LevelId = space.LevelId,
+                    PhaseId = space.PhaseId,
                     UnitRoomId = unit.Id,
-                    Note = note,
-                    Apply = p.AreaFt2 * SqFtToM2 >= 1.5,   // 아주 작은 영역은 기본으로 빼 둠
+                    Note = p.Note,
                 });
             }
         }
+        return rows;
+    }
+
+    /// <summary>여러 세대로 이어져 소속을 못 정한 영역 — 꺼 두고, 사람이 호와 번호를 적으면 켠다</summary>
+    private static void AddUndecidedRows(PrepPlan plan, SplitResult split, string level)
+    {
+        foreach (var (space, units) in split.Undecided)
+        {
+            var row = new PrepRow
+            {
+                Apply = false,
+                Kind = "소속 미정",
+                Level = level,
+                CurrentNumber = "—",
+                Name = "공간",
+                SpaceType = "기타",
+                AreaM2 = space.AreaFt2 * SqFtToM2,
+                CircuitPoint = space.Point,
+                LevelId = space.LevelId,
+                PhaseId = space.PhaseId,
+                Note = $"문이 {string.Join(" · ", units)}로 이어져 소속을 정하지 못했습니다. 호 · 번호를 적고 켜세요",
+            };
+            plan.Rows.Add(row);
+            plan.Exceptions.Add(row);
+        }
+    }
+
+    /// <summary>Room 없는 공간 — 이름을 찾으면 켜 두고, 못 찾으면 꺼 둔다 (결정 D-31)</summary>
+    private static void AddEmptyRows(PrepPlan plan, SplitResult split, string level, HashSet<string> used)
+    {
+        foreach (var (space, texts) in split.Empty)
+        {
+            EmptySpaceNames.Guess? guess = EmptySpaceNames.Of(texts, space.Flags, space.AreaFt2 * SqFtToM2);
+            var row = new PrepRow
+            {
+                Apply = guess is not null,
+                Kind = "Room 없는 공간",
+                Level = level,
+                CurrentNumber = "—",
+                NewNumber = EmptySpaceNames.Number(level, guess?.Key ?? "공간", used),
+                Name = guess?.Name ?? "",
+                SpaceType = guess?.SpaceType ?? "기타",
+                AreaM2 = space.AreaFt2 * SqFtToM2,
+                CircuitPoint = space.Point,
+                LevelId = space.LevelId,
+                PhaseId = space.PhaseId,
+                Note = guess?.Note ?? "이름을 찾지 못했습니다. 이름을 적고 켜세요",
+            };
+            plan.Rows.Add(row);
+            plan.EmptySpaces.Add(row);
+        }
+    }
+
+    /// <summary>Room이 가장 많은 공정. Room이 없으면 마지막 공정</summary>
+    private static Phase MainPhase(Document doc)
+    {
+        ElementId? common = AllRooms(doc).GroupBy(r => PhaseOf(r).Value).OrderByDescending(g => g.Count())
+            .Select(g => PhaseOf(g.First())).FirstOrDefault();
+        return common is not null && doc.GetElement(common) is Phase phase ? phase : doc.Phases.Cast<Phase>().Last();
     }
 
     private static int NextSuffix(HashSet<string> used, string unitCode)
@@ -297,24 +553,29 @@ internal static class PrepPlanner
 
     // ---------------------------------------------------------------- 시험
 
-    private sealed record FoundSpace(UV Point, double AreaFt2, bool HasFixture, ElementId LevelId, ElementId PhaseId);
+    private sealed record FoundSpace(
+        UV Point, double AreaFt2, SpaceFlags Flags, bool HasDoor, List<List<PlanPoint>> Loops, ElementId LevelId, ElementId PhaseId);
 
     /// <param name="WallsToBound">적용할 때 룸 경계를 켤 벽 (공간을 찾았을 때만)</param>
     /// <param name="InteriorWalls">세대 안에서 룸 경계가 꺼져 있던 벽 수</param>
     /// <param name="UnitAreaFt2">벽을 켠 뒤 세대 Room에 남는 면적</param>
+    /// <param name="UnitLoops">벽을 켠 뒤 세대 Room의 경계</param>
     /// <param name="GroupIds">룸 경계를 켤 벽이나 세대 Room이 들어 있는 모델 그룹 — 적용 전에 이 세대만 푼다</param>
     private sealed record UnitSplit(
-        List<FoundSpace> Found, List<ElementId> WallsToBound, int InteriorWalls, double UnitAreaFt2, bool UnitHasFixture,
-        List<ElementId> GroupIds, string GroupNames);
+        List<FoundSpace> Found, List<ElementId> WallsToBound, int InteriorWalls, double UnitAreaFt2, SpaceFlags UnitFlags,
+        List<List<PlanPoint>> UnitLoops, List<ElementId> GroupIds, string GroupNames);
 
     private sealed class SplitResult : Dictionary<long, UnitSplit>
     {
         public List<string> Notices { get; } = [];
+        public List<(FoundSpace Space, List<string> Units)> Undecided { get; } = [];
+        public List<(FoundSpace Space, List<string> Texts)> Empty { get; } = [];
     }
 
     private static SplitResult TrialSplit(Document doc, Level level, Phase phase, List<Room> units, List<string> log)
     {
         var result = new SplitResult();
+        var clock = Stopwatch.StartNew();
         log.Add("");
         log.Add($"[층 {level.Name} · 공정 {phase.Name}] 세대 {units.Count}개");
 
@@ -323,22 +584,23 @@ internal static class PrepPlanner
         trial.Start();
         try
         {
+            // 나누기 전 세대 경계 — 영역의 소속을 위치로 정할 때 쓴다
+            var before = units.ToDictionary(u => u.Id.Value, LoopsOf);
+
             // 1. 세대 안에 있는데 룸 경계가 꺼진 벽 — 그 층 높이를 실제로 지나는 벽만
-            var walls = new FilteredElementCollector(doc).OfClass(typeof(Wall)).Cast<Wall>().ToList();
+            double z = units.Count > 0 ? ((LocationPoint)units[0].Location).Point.Z + LiftFt : 0;
+            List<Wall> candidates = units.Count == 0 ? [] : new FilteredElementCollector(doc).OfClass(typeof(Wall)).Cast<Wall>()
+                .Where(w => w.get_Parameter(BuiltInParameter.WALL_ATTR_ROOM_BOUNDING) is { } rb && rb.AsInteger() != 1
+                            && w.Location is LocationCurve
+                            && w.get_BoundingBox(null) is { } bb && bb.Min.Z <= z && bb.Max.Z >= z)
+                .ToList();
             var interior = new Dictionary<long, List<ElementId>>();
             foreach (Room unit in units)
             {
-                double z = ((LocationPoint)unit.Location).Point.Z + LiftFt;
                 var list = new List<ElementId>();
-                foreach (Wall w in walls)
+                foreach (Wall w in candidates)
                 {
-                    Parameter? rb = w.get_Parameter(BuiltInParameter.WALL_ATTR_ROOM_BOUNDING);
-                    if (rb is null || rb.AsInteger() == 1 || w.Location is not LocationCurve lc)
-                        continue;
-                    BoundingBoxXYZ? bb = w.get_BoundingBox(null);
-                    if (bb is null || bb.Min.Z > z || bb.Max.Z < z)
-                        continue;
-                    XYZ mid = lc.Curve.Evaluate(0.5, true);
+                    XYZ mid = ((LocationCurve)w.Location).Curve.Evaluate(0.5, true);
                     if (unit.IsPointInRoom(new XYZ(mid.X, mid.Y, z)))
                         list.Add(w.Id);
                 }
@@ -400,10 +662,14 @@ internal static class PrepPlanner
                 log.Add($"    시험#{t.Key}: {t.Value.Area * SqFtToM2:0.0}㎡, 안쪽 점 ({t.Value.Point.U:0.0}, {t.Value.Point.V:0.0})");
             doc.Regenerate();
 
+            // 나뉜 뒤의 경계 — 평면 그림과 공간 순서에 쓴다
+            var regionLoops = trialRooms.ToDictionary(t => t.Key, t => LoopsOf(t.Value.Room));
+            var unitLoops = units.ToDictionary(u => u.Id.Value, LoopsOf);
+
             // 4. 문 양쪽 Room으로 연결 관계 만들기
-            var unitIds = units.Select(u => u.Id.Value).ToHashSet();
+            var unitById = units.ToDictionary(u => u.Id.Value);
             string Label(long id) =>
-                unitIds.Contains(id) ? $"세대{units.First(u => u.Id.Value == id).Number}"
+                unitById.TryGetValue(id, out Room? u) ? $"세대{u.Number}"
                 : trialRooms.ContainsKey(id) ? $"시험#{id}"
                 : doc.GetElement(new ElementId(id)) is Room other ? $"Room{other.Number}" : $"#{id}";
 
@@ -422,7 +688,7 @@ internal static class PrepPlanner
                     .OfType<Room>().Select(r => r.Id.Value).ToList();
                 var sides = geometric.Union(reported).Distinct().ToList();
 
-                if (sides.Any(id => unitIds.Contains(id) || trialRooms.ContainsKey(id)))
+                if (sides.Any(id => unitById.ContainsKey(id) || trialRooms.ContainsKey(id)))
                     log.Add($"  문 {door.Id.Value} ({door.Name}): 위치 계산 [{string.Join(", ", geometric.Select(Label))}]"
                             + $" / Revit 정보 [{string.Join(", ", reported.Select(Label))}]");
 
@@ -433,44 +699,61 @@ internal static class PrepPlanner
             }
             log.Add($"  이 층의 문 {doorCount}개 검사");
 
-            // 5. 욕실 기구(변기 · 욕조 · 샤워)가 있는 Room (시험 Room과 세대 Room 모두)
-            var withFixture = new HashSet<long>();
-            foreach (Element fx in new FilteredElementCollector(doc)
-                         .OfCategory(BuiltInCategory.OST_PlumbingFixtures).WhereElementIsNotElementType())
+            // 5. 공간의 단서가 되는 기구 · 가구 (시험 Room과 세대 Room 모두)
+            var flags = new Dictionary<long, SpaceFlags>();
+            void Mark(Element element, XYZ point, string kind, SpaceFlags found)
             {
-                XYZ? p = (fx.Location as LocationPoint)?.Point;
-                if (p is null)
-                    continue;
-                Room? r = doc.GetRoomAtPoint(p + new XYZ(0, 0, LiftFt), phase);
-                if (r is null || !(trialRooms.ContainsKey(r.Id.Value) || unitIds.Contains(r.Id.Value)))
-                    continue;
-                string kind = fx is FamilyInstance fi ? $"{fi.Symbol.FamilyName} : {fi.Name}" : fx.Name;
-                bool bath = BathroomFixture.IsMatch(kind);
-                if (bath)
-                    withFixture.Add(r.Id.Value);
-                log.Add($"  위생기구 {fx.Id.Value} in {Label(r.Id.Value)}: {kind}{(bath ? "  → 욕실 기구" : "")}");
+                Room? r = doc.GetRoomAtPoint(point + new XYZ(0, 0, LiftFt), phase);
+                if (r is null || !(trialRooms.ContainsKey(r.Id.Value) || unitById.ContainsKey(r.Id.Value)))
+                    return;
+                flags[r.Id.Value] = flags.GetValueOrDefault(r.Id.Value) | found;
+                log.Add($"  기구 {element.Id.Value} in {Label(r.Id.Value)}: {kind} → {found}");
             }
 
-            // 6. 세대 Room에서 문으로 이어진 시험 Room 모으기 (시험 Room끼리 이어진 것도)
-            var claimed = new HashSet<long>();
-            foreach (Room unit in units)
+            foreach (BuiltInCategory category in FixtureCategories)
             {
-                var found = new List<FoundSpace>();
-                var queue = new Queue<long>([unit.Id.Value]);
-                var seen = new HashSet<long> { unit.Id.Value };
-                while (queue.Count > 0)
+                foreach (Element fx in new FilteredElementCollector(doc).OfCategory(category).WhereElementIsNotElementType())
                 {
-                    long cur = queue.Dequeue();
-                    if (!links.TryGetValue(cur, out var next))
+                    string kind = fx is FamilyInstance fi ? $"{fi.Symbol.FamilyName} : {fi.Name}" : fx.Name;
+                    SpaceFlags found = SpaceTypes.FlagsOf(kind);
+                    if (found == default)
                         continue;
-                    foreach (long n in next)
+                    // 승강기는 여러 층을 지나므로 놓인 위치가 아니라 높이 범위로 본다
+                    XYZ? p = found.Elevator ? PointThrough(fx, elevation) : (fx.Location as LocationPoint)?.Point;
+                    if (p is not null && p.Z >= elevation - LiftFt && p.Z <= elevation + FixtureHeightFt)
+                        Mark(fx, p, kind, found);
+                }
+            }
+            foreach (Element stair in new FilteredElementCollector(doc)
+                         .OfCategory(BuiltInCategory.OST_Stairs).WhereElementIsNotElementType())
+            {
+                if (PointThrough(stair, elevation) is { } p)
+                    Mark(stair, p, "계단", new SpaceFlags(false, false, false, false, Stair: true));
+            }
+
+            // 6. 영역의 소속 — 위치 먼저, 그 밖은 문으로 (결정 D-30)
+            var inside = new Dictionary<long, long>();
+            foreach (var t in trialRooms)
+            {
+                XYZ point = ((LocationPoint)t.Value.Room.Location).Point;
+                foreach (Room unit in units)
+                {
+                    if (PlanGeometry.Contains(before[unit.Id.Value], point.X, point.Y))
                     {
-                        if (!seen.Add(n) || !trialRooms.TryGetValue(n, out var t) || !claimed.Add(n))
-                            continue;
-                        found.Add(new FoundSpace(t.Point, t.Area, withFixture.Contains(n), level.Id, phase.Id));
-                        queue.Enqueue(n);
+                        inside[t.Key] = unit.Id.Value;
+                        break;
                     }
                 }
+            }
+            SpaceOwnership.Result owned = SpaceOwnership.Resolve(trialRooms.Keys, unitById.Keys, inside, links);
+
+            FoundSpace SpaceOf(long id) => new(
+                trialRooms[id].Point, trialRooms[id].Area, flags.GetValueOrDefault(id), links.ContainsKey(id),
+                regionLoops[id], level.Id, phase.Id);
+
+            foreach (Room unit in units)
+            {
+                var found = owned.Owner.Where(o => o.Value == unit.Id.Value).Select(o => SpaceOf(o.Key)).ToList();
 
                 var own = interior[unit.Id.Value];
                 List<ElementId> wallsToBound = found.Count > 0 ? own.Where(id => turnedOn.Contains(id.Value)).ToList() : [];
@@ -486,23 +769,74 @@ internal static class PrepPlanner
                     groupIds = [];
 
                 result[unit.Id.Value] = new UnitSplit(
-                    found, wallsToBound, own.Count, unit.Area, withFixture.Contains(unit.Id.Value), groupIds, groupNames);
+                    found, wallsToBound, own.Count, unit.Area, flags.GetValueOrDefault(unit.Id.Value),
+                    unitLoops[unit.Id.Value], groupIds, groupNames);
                 if (groupIds.Count > 0)
                     log.Add($"  세대 {unit.Number}: 모델 그룹 안에 있음 [{groupNames}] — 적용할 때 이 세대만 그룹을 풂");
-                log.Add($"  세대 {unit.Number}: 문으로 이어진 공간 {found.Count}개"
-                        + $" [{string.Join(", ", found.Select(f => $"{f.AreaFt2 * SqFtToM2:0.0}㎡{(f.HasFixture ? " 위생기구" : "")}"))}]"
-                        + $", 벽을 켠 뒤 세대 Room {unit.Area * SqFtToM2:0.0}㎡{(withFixture.Contains(unit.Id.Value) ? " 위생기구" : "")}");
+                log.Add($"  세대 {unit.Number}: 소속 공간 {found.Count}개"
+                        + $" [{string.Join(", ", found.Select(f => $"{f.AreaFt2 * SqFtToM2:0.0}㎡{(f.HasDoor ? "" : " 문 없음")}"))}]"
+                        + $", 벽을 켠 뒤 세대 Room {unit.Area * SqFtToM2:0.0}㎡");
             }
 
-            int ignored = trialRooms.Count - claimed.Count;
-            if (ignored > 0)
-                result.Notices.Add($"{level.Name}: 고른 세대와 문으로 이어지지 않은 빈 영역 {ignored}개는 건드리지 않습니다");
+            foreach (var (id, reached) in owned.Undecided)
+                result.Undecided.Add((SpaceOf(id), reached.Select(u => $"{unitById[u].Number}호").ToList()));
+
+            // 어느 세대 소속도 아닌 영역 — 안에 있는 문자와 함께 넘긴다 (결정 D-31)
+            var notes = TextsOn(doc, level);
+            foreach (long id in owned.Ignored)
+                result.Empty.Add((SpaceOf(id), notes.Where(t => PlanGeometry.Contains(regionLoops[id], t.X, t.Y)).Select(t => t.Text).ToList()));
+            log.Add($"  이 층 분석 {clock.Elapsed.TotalSeconds:0.0}초 — 위치로 {inside.Count}개, 소속 미정 {owned.Undecided.Count}개, 건드리지 않음 {owned.Ignored.Count}개");
             return result;
         }
         finally
         {
             trial.RollBack();
         }
+    }
+
+    /// <summary>여러 층을 지나는 요소(계단 · 승강기)가 이 층을 지나면 그 층 바닥 높이의 평면 중심점</summary>
+    private static XYZ? PointThrough(Element element, double elevation)
+    {
+        BoundingBoxXYZ? bb = element.get_BoundingBox(null);
+        if (bb is null || bb.Min.Z > elevation + LiftFt || bb.Max.Z < elevation + LiftFt)
+            return null;
+        return new XYZ((bb.Min.X + bb.Max.X) / 2, (bb.Min.Y + bb.Max.Y) / 2, elevation);
+    }
+
+    /// <summary>그 층 평면도에 놓인 Revit 문자와 가운데 위치. 링크한 DWG 안의 글자는 읽을 수 없다</summary>
+    private static List<(double X, double Y, string Text)> TextsOn(Document doc, Level level)
+    {
+        var list = new List<(double, double, string)>();
+        foreach (TextNote note in new FilteredElementCollector(doc).OfClass(typeof(TextNote)).Cast<TextNote>())
+        {
+            if (doc.GetElement(note.OwnerViewId) is not ViewPlan view || view.GenLevel is not { } on || on.Id != level.Id)
+                continue;
+            if (note.get_BoundingBox(view) is { } bb)
+                list.Add(((bb.Min.X + bb.Max.X) / 2, (bb.Min.Y + bb.Max.Y) / 2, note.Text));
+        }
+        return list;
+    }
+
+    /// <summary>Room 경계를 평면 좌표(ft)로. 곡선은 잘게 나눈다</summary>
+    private static List<List<PlanPoint>> LoopsOf(Room room)
+    {
+        var loops = new List<List<PlanPoint>>();
+        IList<IList<BoundarySegment>>? segments = room.GetBoundarySegments(new SpatialElementBoundaryOptions());
+        if (segments is null)
+            return loops;
+        foreach (IList<BoundarySegment> loop in segments)
+        {
+            var points = new List<PlanPoint>();
+            foreach (BoundarySegment segment in loop)
+            {
+                IList<XYZ> line = segment.GetCurve().Tessellate();
+                for (int i = 0; i < line.Count - 1; i++)    // 끝점은 다음 선의 시작점과 같다
+                    points.Add(new PlanPoint(line[i].X, line[i].Y));
+            }
+            if (points.Count >= 3)
+                loops.Add(points);
+        }
+        return loops;
     }
 
     private static Room? SafeRoom(Func<Room?> get)
