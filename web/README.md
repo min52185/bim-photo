@@ -91,7 +91,7 @@ npm run dev
 | `src/lib/space-list.ts` | 공간 목록 파일 읽기 · 거르기 (데이터 형식 11장). **애드인 `SpaceExport.cs`와 같은 규칙** — 12단계 자동 등록도 이것을 씀 |
 | `src/lib/site-origin.ts` | 초대 링크 · QR에 넣을 사이트 주소 (`SITE_URL`, 없으면 지금 주소) |
 | `src/components/admin-shell.tsx` | 관리자 화면 틀 — 관리자가 아니면 안내만 |
-| `src/lib/categories.ts` | 분류 탭 규칙 (조합별 탭, 합 = 전체, 접힌 묶음 — 데이터 형식 5장) |
+| `src/lib/categories.ts` | 분류 탭 규칙 (그 분류가 들어간 사진을 모두 보여줌 — 데이터 형식 5장, D-33) |
 | `src/lib/field-location.ts` | 현장 웹의 현재 위치(폰에 저장, 30분) · QR 내용 해석 · QR로 위치 찾기 · 최근 공종 |
 | `src/lib/board.ts` | 보드판 합성 · 표시용(1920) · 썸네일(400) 만들기. 원본에는 그리지 않음 (D-09) |
 | `src/app/(site)/field/` | 사진 올리기 화면(`field-app.tsx`) · 화면 안 QR 찍기(`qr-scanner.tsx`, `@zxing/browser`) |
@@ -99,7 +99,7 @@ npm run dev
 | `src/lib/aps-viewer.ts` | 브라우저의 Autodesk 뷰어 — 3D 보기와 공간 자동 등록이 같이 씀. 모델의 Room을 공간 목록 모양으로 읽기 (층 이름 · 면적 ㎡ · 고유 ID) |
 | `src/lib/models.ts` | 3D 모델 기록 모양 · 올리기 전 검사(.rvt, 공유X, 2GB) · 하루 한도 안내 |
 | `src/app/(site)/admin/[site]/model/` | 3D 모델 올리기 화면 — 조각마다 서명 주소로 직접 PUT(진행률) → 변환 → 10초마다 상태 |
-| `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (섞인 사진 포함, D-29) · 옆 패널 주소 |
+| `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (사진 화면의 탭과 같음, D-33) · 옆 패널 주소 |
 | `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
 | `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |
 | `src/lib/photo-zip.ts` | 여러 장 받기 — 브라우저에서 원본을 받아 zip 하나로 (P-09) |

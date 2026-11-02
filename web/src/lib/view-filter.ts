@@ -1,5 +1,7 @@
 // 3D 보기의 볼 사진 고르기 (V-09) · 색칠 장수 (V-04, 결정 D-29)
 
+import { inTab } from "@/lib/categories";
+
 /** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 상태, 공종)만 */
 export type PhotoStat = { b: string; r: string; c: string; s: "open" | "resolved"; w: string };
 
@@ -11,9 +13,9 @@ export type ViewFilter = {
 
 export const roomKey = (building: string, room: string) => `${building}\u0000${room}`;
 
-/** 조건에 맞는지. 분류는 "들어간" 사진을 모두 센다 — [안전] → 안전 · 시공,안전 · 안전,품질 · 시공,안전,품질 (D-29) */
+/** 조건에 맞는지. 분류는 사진 화면의 탭과 같은 셈법이다 — [안전] → 안전 · 시공,안전 · 안전,품질 · 시공,안전,품질 (D-33) */
 export const matches = (p: PhotoStat, f: ViewFilter) =>
-  (!f.cat || p.c.split(",").includes(f.cat)) && (!f.status || p.s === f.status) && (!f.work || p.w === f.work);
+  (!f.cat || inTab(f.cat, p.c)) && (!f.status || p.s === f.status) && (!f.work || p.w === f.work);
 
 /** (동, Room 번호)별 장수 */
 export function countByRoom(photos: PhotoStat[], f: ViewFilter) {

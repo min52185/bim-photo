@@ -10,6 +10,8 @@ export type RoomInfo = { b: string; r: string; name: string; level: string; unit
 
 const PHOTO_COLOR = [0.98, 0.45, 0.09]; // 사진 있는 공간 — 주황
 const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑. 3D 안에서 주황과 가장 잘 구분된다
+const BADGE_REACH = 24; // 숫자에서 이만큼(px) 안을 누르면 그 방을 고른 것으로 본다 — 손가락 크기
+const PHONE_SCREEN = "(max-width: 767px)"; // Tailwind md 미만
 
 type ModelRoom = { dbId: number; b: string; r: string; box: any };
 type Label = { key: string; x: number; y: number; n: number };
@@ -43,6 +45,7 @@ export function ModelViewer({
   const [status, setStatus] = useState("3D 모델을 여는 중…");
   const [floors, setFloors] = useState<string[]>([]);
   const [floor, setFloor] = useState<number | null>(null); // null = 전체
+  const [floorsOpen, setFloorsOpen] = useState(false); // 폰에서 층 목록 펼침
   const [modelRooms, setModelRooms] = useState<ModelRoom[]>([]);
   const [picked, setPicked] = useState<{ b: string; r: string } | null>(null);
   // 누를 때마다 잠깐 보이는 안내. 같은 문구라도 다시 뜨도록 번호를 붙인다
@@ -55,8 +58,16 @@ export function ModelViewer({
   }, [hint]);
   const [filter, setFilter] = useState<ViewFilter>({ cat: "", status: "", work: "" });
   const [labels, setLabels] = useState<Label[]>([]);
+  const labelsRef = useRef<Label[]>([]); // 누른 곳에서 가까운 숫자를 찾을 때 쓴다
 
   const roomInfo = useMemo(() => new Map(rooms.map((r) => [roomKey(r.b, r.r), r])), [rooms]);
+  // 공간이 등록된 층만, 건물처럼 위층을 위에 둔다. 등록된 층 이름과 하나도 맞지 않으면 전부 보여준다
+  const floorChoices = useMemo(() => {
+    const registered = new Set(rooms.map((r) => r.level));
+    const all = floors.map((name, index) => ({ name, index }));
+    const kept = all.filter((f) => registered.has(f.name));
+    return (kept.length > 0 ? kept : all).reverse();
+  }, [floors, rooms]);
   const counts = useMemo(() => countByRoom(photos, filter), [photos, filter]);
   const works = useMemo(() => [...new Set(photos.map((p) => p.w))].sort((a, b) => a.localeCompare(b, "ko")), [photos]);
   const floorName = floor === null ? null : floors[floor];
@@ -108,8 +119,10 @@ export function ModelViewer({
       .catch((e: Error) => setStatus(e.message));
 
     async function onGeometry(v: any) {
+      if (window.matchMedia(PHONE_SCREEN).matches) keepPhoneTools(v);
       try {
-        const ext = await v.loadExtension("Autodesk.AEC.LevelsExtension", { doNotCreateUI: false });
+        // 층은 화면 왼쪽 목록으로 고른다. 뷰어의 층 버튼은 만들지 않는다
+        const ext = await v.loadExtension("Autodesk.AEC.LevelsExtension", { doNotCreateUI: true });
         levelsRef.current = ext;
         setFloors((ext.floorSelector?.floorData ?? []).map((f: any) => String(f.name)));
       } catch {
@@ -188,6 +201,7 @@ export function ModelViewer({
           const p = v.worldToClient(room.box.getCenter(new THREE.Vector3()));
           next.push({ key, x: p.x, y: p.y, n });
         }
+        labelsRef.current = next;
         setLabels(next);
       });
     };
@@ -209,32 +223,53 @@ export function ModelViewer({
       // 도구 막대 · 층 목록 같은 뷰어 위 버튼을 누른 것은 방 찾기가 아니다
       if ((e.target as HTMLElement).closest(".adsk-toolbar, button")) return;
       const rect = el.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const pick = (b: string, r: string) => {
+        setHintState((h) => ({ ...h, text: "" }));
+        setPicked({ b, r });
+      };
+      // 숫자는 화면에 얹혀 있어 직접 누르지 못한다. 방이 붙어 있어도 누른 곳에서 가장 가까운 숫자를 고른다
+      const badge = labelsRef.current
+        .map((l) => ({ key: l.key, gap: Math.hypot(l.x - x, l.y - y) }))
+        .filter((l) => l.gap <= BADGE_REACH)
+        .sort((a, b) => a.gap - b.gap)[0];
+      if (badge) {
+        const [b, r] = badge.key.split("\u0000");
+        pick(b, r);
+        return;
+      }
       // 빈 하늘 · 건물 밖처럼 아무것도 맞지 않으면 null
-      const hit = v.clientToWorld(e.clientX - rect.left, e.clientY - rect.top, true);
+      const hit = v.clientToWorld(x, y, true);
       const direct = hit && byDbId.get(hit.dbId);
+      // 층을 고르면 보 · 천장을 눌러도 아래의 방을 찾도록 평면 위치만 본다
+      const contains = floorName === null ? containsWithLift : insidePlan;
       const room =
         direct ??
         (hit
           ? modelRooms
-              .filter((m) => m.box && containsWithLift(m.box, hit.point) && onFloor(roomKey(m.b, m.r)))
+              .filter((m) => m.box && contains(m.box, hit.point) && onFloor(roomKey(m.b, m.r)))
               .sort((a, b) => volume(a.box) - volume(b.box))[0]
           : undefined);
       if (!room) {
-        setHint("방을 찾지 못했습니다. 층을 고른 뒤 방 안쪽 바닥을 눌러 보세요");
+        setHint("방을 찾지 못했습니다\n층을 고른 뒤 방 안쪽 바닥을 눌러 보세요");
         return;
       }
-      setHintState((h) => ({ ...h, text: "" }));
-      setPicked({ b: room.b, r: room.r });
+      pick(room.b, room.r);
     };
     el.addEventListener("click", onClick);
     return () => el.removeEventListener("click", onClick);
-  }, [modelRooms, onFloor, setHint]);
+  }, [modelRooms, floorName, onFloor, setHint]);
 
   function pickFloor(i: number | null) {
     const ext = levelsRef.current;
     try {
       ext?.floorSelector?.selectFloor(i ?? undefined, true);
       setFloor(i);
+      // 고른 층이 화면에 꽉 차야 폰에서 방을 누르기 쉽다. 전체로 돌아가면 건물 전체를 맞춘다
+      const name = i === null ? null : floors[i];
+      const onIt = modelRooms.filter((m) => roomInfo.get(roomKey(m.b, m.r))?.level === name).map((m) => m.dbId);
+      viewerRef.current?.fitToView(onIt.length > 0 ? onIt : undefined);
     } catch {
       setHint("층을 바꾸지 못했습니다");
     }
@@ -295,7 +330,7 @@ export function ModelViewer({
           ))}
         </select>
         <span className="text-xs text-slate-500">
-          사진 {total}장 · 공간 {counts.size}곳{filter.cat && " (그 분류가 섞인 사진 포함)"}
+          사진 {total}장 · 공간 {counts.size}곳
         </span>
       </div>
 
@@ -303,20 +338,33 @@ export function ModelViewer({
         <div className="relative min-h-[55vh] flex-1 md:min-h-0">
           <div ref={box} className="absolute inset-0" />
 
-          {/* 층 고르기 (V-02) */}
-          {floors.length > 0 && (
-            <div className="absolute left-2 top-2 z-10 flex max-h-[70%] flex-col gap-1 overflow-y-auto rounded-lg bg-white/90 p-1.5 text-xs shadow">
-              <span className="px-1 font-semibold text-slate-500">층</span>
-              {[null, ...floors.map((_, i) => i)].map((i) => (
-                <button
-                  key={i ?? "all"}
-                  type="button"
-                  onClick={() => pickFloor(i)}
-                  className={`rounded px-2 py-1 text-left ${floor === i ? "bg-brand text-white" : "hover:bg-slate-100"}`}
-                >
-                  {i === null ? "전체" : floors[i]}
-                </button>
-              ))}
+          {/* 층 고르기 (V-02). 폰에서는 모델을 가리지 않게 접어 둔다 */}
+          {floorChoices.length > 0 && (
+            <div className="absolute left-2 top-2 z-10 flex max-h-[70%] flex-col gap-1 rounded-lg bg-white/90 p-1.5 text-xs shadow">
+              <button
+                type="button"
+                aria-expanded={floorsOpen}
+                onClick={() => setFloorsOpen(!floorsOpen)}
+                className="min-h-11 rounded px-2 text-left font-semibold md:hidden"
+              >
+                {floorName ?? "전체 층"} <span aria-hidden>{floorsOpen ? "▲" : "▼"}</span>
+              </button>
+              <div className={`${floorsOpen ? "flex" : "hidden"} min-h-0 flex-col gap-1 overflow-y-auto md:flex`}>
+                <span className="hidden px-1 font-semibold text-slate-500 md:inline">층</span>
+                {[{ name: "전체", index: null }, ...floorChoices].map(({ name, index }) => (
+                  <button
+                    key={index ?? "all"}
+                    type="button"
+                    onClick={() => {
+                      pickFloor(index);
+                      setFloorsOpen(false);
+                    }}
+                    className={`min-h-11 rounded px-2 text-left md:min-h-0 md:py-1 ${floor === index ? "bg-brand text-white" : "hover:bg-slate-100"}`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -333,14 +381,16 @@ export function ModelViewer({
             ))}
           </div>
 
-          {/* 위쪽 가운데 — 아래의 Autodesk 도구 막대와 겹치지 않게 */}
+          {/* 위쪽 가운데 — 아래의 Autodesk 도구 막대와 겹치지 않게. 폰에서는 접은 층 버튼 아래 */}
           {(status || hint.text) && (
-            <p
-              key={status || hint.id}
-              className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg bg-slate-900/85 px-3 py-1.5 text-sm text-white shadow"
-            >
-              {status || hint.text}
-            </p>
+            <div className="pointer-events-none absolute inset-x-2 top-16 z-20 flex justify-center md:top-3">
+              <p
+                key={status || hint.id}
+                className="whitespace-pre-line rounded-lg bg-slate-900/85 px-3 py-1.5 text-center text-sm text-white shadow"
+              >
+                {status || hint.text}
+              </p>
+            </div>
           )}
         </div>
 
@@ -394,6 +444,17 @@ export function ModelViewer({
   );
 }
 
+/** 폰에서는 도구 막대가 모델을 가린다. 측정 · 속성 같은 PC 작업 버튼을 숨기고 전체화면만 남긴다 */
+function keepPhoneTools(v: any) {
+  v.toolbar?.getControl("navTools")?.setVisible(false);
+  v.toolbar?.getControl("modelTools")?.setVisible(false);
+  const settings = v.toolbar?.getControl("settingsTools");
+  for (let i = 0; i < (settings?.getNumberOfControls() ?? 0); i++) {
+    const id = settings.getControlId(i);
+    if (id !== "toolbar-fullscreenTool") settings.getControl(id).setVisible(false);
+  }
+}
+
 /** 방의 3D 범위 (조각들의 합) */
 function boundsOf(v: any, dbId: number) {
   const THREE = window.THREE;
@@ -418,5 +479,7 @@ function containsWithLift(b: any, p: any) {
   const lift = (b.max.z - b.min.z) * 0.05;
   return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z + lift >= b.min.z && p.z <= b.max.z;
 }
+
+const insidePlan = (b: any, p: any) => p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y;
 
 const volume = (b: any) => (b.max.x - b.min.x) * (b.max.y - b.min.y) * (b.max.z - b.min.z);

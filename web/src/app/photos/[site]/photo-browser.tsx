@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { inTab, mixedWith, tabsOf, toTab, type Tab } from "@/lib/categories";
+import { inTab, tabsOf, toTab, type Tab } from "@/lib/categories";
 import { MAX_BATCH, saveAs, zipOriginals } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
 
@@ -50,7 +50,7 @@ export function PhotoBrowser({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
-  // 걸러 본 뒤에 탭을 센다 — 탭 숫자의 합은 항상 걸러 본 전체와 같다 (D-19)
+  // 걸러 본 뒤에 탭을 센다 (D-33)
   const filtered = photos.filter(
     (p) =>
       (!spaceType || p.spaceType === spaceType) &&
@@ -58,10 +58,7 @@ export function PhotoBrowser({
       (!status || p.status === status),
   );
   const tabs = tabsOf(filtered.map((p) => p.categoryKey));
-  // 걸러 보다가 고른 조합 탭이 사라지면 전체로
-  const active: Tab = tabs.some((t) => t.tab === tab) ? tab : "전체";
-  const shown = filtered.filter((p) => inTab(active, p.categoryKey));
-  const mixed = filtered.filter((p) => mixedWith(active, p.categoryKey));
+  const shown = filtered.filter((p) => inTab(tab, p.categoryKey));
 
   function toggle(p: Photo) {
     setSelected((now) => {
@@ -102,10 +99,10 @@ export function PhotoBrowser({
             key={t}
             type="button"
             role="tab"
-            aria-selected={t === active}
+            aria-selected={t === tab}
             onClick={() => setTab(t)}
             className={`min-h-11 rounded-lg border px-2.5 text-sm ${
-              t === active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 hover:bg-slate-50"
+              t === tab ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 hover:bg-slate-50"
             }`}
           >
             {t} <span className="tabular-nums opacity-70">{count}</span>
@@ -136,25 +133,8 @@ export function PhotoBrowser({
         bySpace={showSpace}
         onOpen={selecting ? toggle : setOpened}
         selected={selecting ? selected : undefined}
-        empty={`${active}만 있는 사진은 없습니다`}
+        empty={tab === "전체" ? "조건에 맞는 사진이 없습니다" : `조건에 맞는 ${tab} 사진이 없습니다`}
       />
-
-      {mixed.length > 0 && (
-        <details className="rounded-xl border border-slate-200 p-3">
-          <summary className="cursor-pointer text-sm text-slate-600">
-            다른 분류와 함께 있는 {active} 사진 ({mixed.length})
-          </summary>
-          <div className="mt-3">
-            <Photos
-              photos={mixed}
-              bySpace={showSpace}
-              onOpen={selecting ? toggle : setOpened}
-              selected={selecting ? selected : undefined}
-              empty=""
-            />
-          </div>
-        </details>
-      )}
 
       {opened && <Viewer photo={opened} onClose={() => setOpened(null)} />}
     </div>
