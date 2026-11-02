@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
+import type { Category } from "@/lib/categories";
 import { countByRoom, photosUrl, roomKey, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
@@ -16,13 +17,6 @@ const PHONE_SCREEN = "(max-width: 767px)"; // Tailwind md 미만
 type ModelRoom = { dbId: number; b: string; r: string; box: any };
 type Label = { key: string; x: number; y: number; n: number };
 
-const CATEGORIES = [
-  { value: "", label: "전체" },
-  { value: "시공", label: "시공" },
-  { value: "안전", label: "안전" },
-  { value: "품질", label: "품질" },
-] as const;
-
 export function ModelViewer({
   siteCode,
   siteName,
@@ -30,6 +24,7 @@ export function ModelViewer({
   defaultBuilding,
   photos,
   rooms,
+  categories,
 }: {
   siteCode: string;
   siteName: string;
@@ -37,6 +32,7 @@ export function ModelViewer({
   defaultBuilding: string;
   photos: PhotoStat[];
   rooms: RoomInfo[];
+  categories: readonly Category[];
 }) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -296,16 +292,16 @@ export function ModelViewer({
         <span className="font-semibold">{siteName}</span>
         <span className="text-slate-400">|</span>
         <span className="text-slate-500">볼 사진</span>
-        {CATEGORIES.map((c) => (
+        {(["", ...categories] as const).map((c) => (
           <button
-            key={c.value}
+            key={c}
             type="button"
-            onClick={() => setFilter({ ...filter, cat: c.value })}
+            onClick={() => setFilter({ ...filter, cat: c })}
             className={`rounded-full border px-3 py-0.5 ${
-              filter.cat === c.value ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
+              filter.cat === c ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
             }`}
           >
-            {c.label}
+            {c || "전체"}
           </button>
         ))}
         <select

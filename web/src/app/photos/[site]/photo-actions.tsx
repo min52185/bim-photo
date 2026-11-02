@@ -1,0 +1,328 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { loadImage, renderWithBoard } from "@/lib/board";
+import { inOrder, type Category } from "@/lib/categories";
+import { locationLabel } from "@/lib/field-location";
+import type { Photo } from "@/lib/photos";
+import { categoriesFor, type Role } from "@/lib/roles";
+import { createClient } from "@/lib/supabase/client";
+
+export type Me = { id: string; name: string; role: Role };
+
+const dateText = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const button = "min-h-11 rounded border border-white/40 px-3 disabled:opacity-50";
+
+/**
+ * 크게 보기의 동작 — 고치기 (P-10) · 취소 (P-11) · 조치 완료 (A-05) · 이력 · 긴급 확인 (P-14).
+ * 권한은 서버 함수가 다시 검사한다 (데이터 형식 17장, 결정 D-36)
+ */
+export function PhotoActions({ photo, me, siteName }: { photo: Photo; me: Me; siteName: string }) {
+  const router = useRouter();
+  const [panel, setPanel] = useState<"" | "edit" | "cancel" | "history">("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canChange = me.role === "admin" || photo.uploaderId === me.id;
+  const toggle = (next: typeof panel) => {
+    setError("");
+    setPanel(panel === next ? "" : next);
+  };
+
+  async function run(call: () => PromiseLike<{ error: { message: string } | null }>) {
+    setBusy(true);
+    setError("");
+    const { error } = await call();
+    setBusy(false);
+    if (error) setError(error.message);
+    else router.refresh();
+  }
+
+  const acked = photo.ackedBy.includes(me.name);
+  return (
+    <>
+      {canChange && (
+        <button type="button" onClick={() => toggle("edit")} className={button}>
+          고치기
+        </button>
+      )}
+      {me.role === "admin" && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            run(() =>
+              createClient().rpc("set_photo_status", {
+                p_photo_id: photo.id,
+                p_status: photo.status === "open" ? "resolved" : "open",
+              }),
+            )
+          }
+          className={button}
+        >
+          {photo.status === "open" ? "조치 완료" : "조치 전으로"}
+        </button>
+      )}
+      {canChange && (
+        <button type="button" onClick={() => toggle("cancel")} className={button}>
+          사진 취소
+        </button>
+      )}
+      {photo.editedAt && (
+        <button type="button" onClick={() => toggle("history")} className={button}>
+          이력
+        </button>
+      )}
+      {photo.isUrgent && !acked && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(() => createClient().rpc("ack_photo", { p_photo_id: photo.id }))}
+          className="min-h-11 rounded bg-red-600 px-3 font-semibold text-white disabled:opacity-50"
+        >
+          확인했습니다
+        </button>
+      )}
+      {photo.isUrgent && (
+        <span className="self-center text-white/80">
+          {photo.ackedBy.length > 0 ? `확인: ${photo.ackedBy.join(", ")}` : "아직 확인한 사람이 없습니다"}
+        </span>
+      )}
+      {error && <p className="w-full rounded bg-red-600 px-2 py-1 text-white">{error}</p>}
+
+      {panel === "edit" && (
+        <EditPanel photo={photo} me={me} siteName={siteName} onDone={() => { setPanel(""); router.refresh(); }} />
+      )}
+      {panel === "cancel" && <CancelPanel photo={photo} onDone={() => router.refresh()} />}
+      {panel === "history" && <HistoryPanel photoId={photo.id} />}
+    </>
+  );
+}
+
+const Card = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex max-h-[55dvh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-lg bg-white p-3 text-slate-900">
+    {children}
+  </div>
+);
+
+/** 분류 · 공종 · 메모 고치기. 원본으로 보드판을 다시 그려 새 파일로 올린다. 위치 · 시각 · 작성자는 그대로 (D-36) */
+function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; siteName: string; onDone: () => void }) {
+  const [cats, setCats] = useState(photo.categoryKey.split(",") as Category[]);
+  const [work, setWork] = useState(photo.workType);
+  const [note, setNote] = useState(photo.note ?? "");
+  const [workTypes, setWorkTypes] = useState<string[]>([]);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    createClient()
+      .from("work_types")
+      .select("name")
+      .eq("site_id", photo.siteId)
+      .order("sort_order")
+      .then(({ data }) => setWorkTypes((data ?? []).map((w) => w.name as string)));
+  }, [photo.siteId]);
+
+  const fixed = me.role === "supervisor";
+  const ready = cats.length > 0 && work.trim() !== "";
+
+  async function save() {
+    setError("");
+    setStatus("보드판을 다시 그리는 중…");
+    try {
+      const res = await fetch(photo.originalUrl);
+      if (!res.ok) throw new Error(`원본을 읽지 못했습니다 (HTTP ${res.status})`);
+      const image = await loadImage(await res.blob());
+      const board = {
+        siteName,
+        location: locationLabel(photo.buildingName, { level: photo.level, unit: photo.unit, name: photo.spaceName }),
+        categories: inOrder(cats).join(" · "),
+        workType: work.trim(),
+        note: note.trim(),
+        takenAt: new Date(photo.takenAt),
+        author: photo.uploaderName,
+      };
+      // 이전 파일은 그대로 두고 새 이름으로 올린다 (데이터 형식 3장)
+      const revision = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+      const path = (kind: string) => `${kind}/${photo.siteId}/${photo.id}-${revision}.jpg`;
+      const supabase = createClient();
+      for (const [kind, side] of [["display", 1920], ["thumb", 400]] as const) {
+        setStatus("새 보드판을 올리는 중…");
+        const blob = await renderWithBoard(image, side, board);
+        const { error } = await supabase.storage
+          .from("photos")
+          .upload(path(kind), blob, { contentType: "image/jpeg", upsert: false });
+        if (error) throw new Error(error.message);
+      }
+      const { error } = await supabase.rpc("edit_photo", {
+        p_photo_id: photo.id,
+        p_is_construction: cats.includes("시공"),
+        p_is_safety: cats.includes("안전"),
+        p_is_quality: cats.includes("품질"),
+        p_is_supervision: cats.includes("감리"),
+        p_work_type: work.trim(),
+        p_note: note.trim(),
+        p_display_path: path("display"),
+        p_thumb_path: path("thumb"),
+      });
+      if (error) throw new Error(error.message);
+      onDone();
+    } catch (e) {
+      setStatus("");
+      setError((e as Error).message);
+    }
+  }
+
+  const field = "w-full rounded border border-slate-300 px-2 py-2 text-base";
+  return (
+    <Card>
+      <p className="text-xs text-slate-600">사진 · 위치 · 시각 · 작성자는 바꿀 수 없습니다. 고친 내용은 이력에 남습니다</p>
+      {!fixed && (
+        <div className="flex flex-wrap gap-1.5">
+          {categoriesFor(me.role).map((c) => {
+            const on = cats.includes(c);
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setCats(on ? cats.filter((x) => x !== c) : [...cats, c])}
+                className={`min-h-11 rounded border-2 px-3 font-semibold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
+              >
+                {c}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        공종
+        <input list="photo-work-types" value={work} maxLength={30} onChange={(e) => setWork(e.target.value)} className={field} />
+        <datalist id="photo-work-types">
+          {workTypes.map((w) => (
+            <option key={w} value={w} />
+          ))}
+        </datalist>
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        메모
+        <textarea value={note} maxLength={200} rows={2} onChange={(e) => setNote(e.target.value)} className={field} />
+      </label>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <button
+        type="button"
+        disabled={!ready || status !== ""}
+        onClick={save}
+        className="min-h-11 rounded bg-brand px-3 font-semibold text-white disabled:opacity-50"
+      >
+        {status || "저장"}
+      </button>
+    </Card>
+  );
+}
+
+/** 취소 — 목록에서 빠지고 기록과 파일은 남는다. 장소가 틀린 사진은 취소하고 맞는 QR로 다시 올린다 (P-11) */
+function CancelPanel({ photo, onDone }: { photo: Photo; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function cancel() {
+    setBusy(true);
+    setError("");
+    const { error } = await createClient().rpc("cancel_photo", { p_photo_id: photo.id, p_reason: reason.trim() });
+    setBusy(false);
+    if (error) setError(error.message);
+    else onDone();
+  }
+
+  return (
+    <Card>
+      <p className="text-sm">
+        취소하면 사진 목록과 3D 보기에서 빠집니다. 파일과 기록은 지워지지 않고, 되돌릴 수 없습니다. 위치가 틀렸다면 맞는 QR로 다시
+        올리세요.
+      </p>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        취소 사유
+        <input
+          value={reason}
+          maxLength={100}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="예: 다른 방에 올림"
+          className="w-full rounded border border-slate-300 px-2 py-2 text-base"
+        />
+      </label>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <button
+        type="button"
+        disabled={busy || reason.trim() === ""}
+        onClick={cancel}
+        className="min-h-11 rounded bg-red-600 px-3 font-semibold text-white disabled:opacity-50"
+      >
+        이 사진 취소
+      </button>
+    </Card>
+  );
+}
+
+type Edit = {
+  id: string;
+  action: "edit" | "cancel" | "resolve" | "reopen";
+  editor_name: string;
+  before: { category?: string; work_type?: string; note?: string | null } | null;
+  after: { category?: string; work_type?: string; note?: string | null } | null;
+  created_at: string;
+};
+
+/** 고친 내용을 사람이 읽는 말로 */
+function describe(e: Edit) {
+  if (e.action === "resolve") return "조치 완료";
+  if (e.action === "reopen") return "조치 전으로";
+  const changes = [
+    e.before?.category !== e.after?.category && `분류 ${e.before?.category} → ${e.after?.category}`,
+    e.before?.work_type !== e.after?.work_type && `공종 ${e.before?.work_type} → ${e.after?.work_type}`,
+    e.before?.note !== e.after?.note && `메모 "${e.before?.note ?? ""}" → "${e.after?.note ?? ""}"`,
+  ].filter(Boolean);
+  return changes.join(", ") || "내용 변경 없음";
+}
+
+/** 고친 이력 (P-10). 그 사진을 볼 수 있는 사람은 모두 본다 */
+function HistoryPanel({ photoId }: { photoId: string }) {
+  const [edits, setEdits] = useState<Edit[] | null>(null);
+
+  useEffect(() => {
+    createClient()
+      .from("photo_edits")
+      .select("id, action, editor_name, before, after, created_at")
+      .eq("photo_id", photoId)
+      .order("created_at", { ascending: false })
+      .then(({ data }) => setEdits((data ?? []) as Edit[]));
+  }, [photoId]);
+
+  return (
+    <Card>
+      {edits === null ? (
+        <p className="text-sm text-slate-500">불러오는 중…</p>
+      ) : (
+        <ul className="flex flex-col gap-2 text-sm">
+          {edits.map((e) => (
+            <li key={e.id}>
+              <span className="text-xs text-slate-500">
+                {dateText.format(new Date(e.created_at))} · {e.editor_name}
+              </span>
+              <p>{describe(e)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}

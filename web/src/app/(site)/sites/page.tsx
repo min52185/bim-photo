@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { PushToggle } from "@/components/push-toggle";
 import { requireUser } from "@/lib/auth";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "내 현장" };
@@ -23,7 +25,7 @@ export default function SitesPage() {
   );
 }
 
-type Membership = { role: "admin" | "member"; sites: { code: string; name: string } | null };
+type Membership = { role: Role; sites: { code: string; name: string } | null };
 
 async function SiteList() {
   const user = await requireUser("/sites");
@@ -50,24 +52,27 @@ async function SiteList() {
   }
 
   return (
-    <ul className="grid gap-4 sm:grid-cols-2">
-      {sites.map(({ role, sites: site }) => (
-        <li key={site.code} className="flex flex-col gap-4 rounded-xl border border-slate-200 p-5">
-          <div>
-            <p className="text-xs font-semibold text-slate-500">
-              {site.code} · {role === "admin" ? "관리자" : "작성자"}
-            </p>
-            <h2 className="text-lg font-semibold">{site.name}</h2>
-          </div>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <SiteLink href="/field">사진 올리기</SiteLink>
-            <SiteLink href={`/photos/${encodeURIComponent(site.code)}`}>사진 보기</SiteLink>
-            <SiteLink href={`/view/${encodeURIComponent(site.code)}`}>3D 보기</SiteLink>
-            {role === "admin" && <SiteLink href={`/admin/${encodeURIComponent(site.code)}`}>관리</SiteLink>}
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="grid gap-4 sm:grid-cols-2">
+        {sites.map(({ role, sites: site }) => (
+          <li key={site.code} className="flex flex-col gap-4 rounded-xl border border-slate-200 p-5">
+            <div>
+              <p className="text-xs font-semibold text-slate-500">
+                {site.code} · {ROLE_LABEL[role]}
+              </p>
+              <h2 className="text-lg font-semibold">{site.name}</h2>
+            </div>
+            <div className="flex flex-wrap gap-2 text-sm">
+              <SiteLink href="/field">사진 올리기</SiteLink>
+              <SiteLink href={`/photos/${encodeURIComponent(site.code)}`}>사진 보기</SiteLink>
+              <SiteLink href={`/view/${encodeURIComponent(site.code)}`}>3D 보기</SiteLink>
+              {role === "admin" && <SiteLink href={`/admin/${encodeURIComponent(site.code)}`}>관리</SiteLink>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {sites.some((s) => s.role !== "supervisor") && <PushToggle />}
+    </>
   );
 }
 

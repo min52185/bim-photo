@@ -1,9 +1,26 @@
 import { zipSync, type Zippable } from "fflate";
+import type { Photo } from "@/lib/photos";
 
-// 여러 장 받기 (P-09). 브라우저가 저장소에서 원본을 직접 받아 zip 하나로 묶는다 —
+// 여러 장 받기 (P-09, P-13). 브라우저가 저장소에서 파일을 직접 받아 zip 하나로 묶는다 —
 // 사이트 서버를 지나지 않고, Revit 패널 · 3D 보기 옆 패널에서도 같게 동작한다
 
-/** 한 번에 받는 최대 장수. 원본을 브라우저 메모리에 모으므로 너무 많으면 멈춘다 */
+/** 원본은 촬영 그대로, 보드판 사진은 표시용 파일(긴 변 1920px, 보드판 합성) */
+export type FileKind = "original" | "board";
+export const FILE_KIND_LABEL: Record<FileKind, string> = { original: "원본", board: "보드판 사진" };
+
+/** 받을 파일의 주소와 이름. 보드판 사진은 이름 끝에 _보드판 이 붙는다 */
+export const fileOf = (p: Photo, kind: FileKind): ZipItem =>
+  kind === "original"
+    ? { url: p.originalUrl, fileName: p.fileName }
+    : { url: p.displayUrl, fileName: p.fileName.replace(/(\.[^.]+)$/, "_보드판$1") };
+
+/** 한 장 받기 — 주소에 download 를 붙이면 저장소가 파일로 내려준다 */
+export function downloadUrl(p: Photo, kind: FileKind) {
+  const { url, fileName } = fileOf(p, kind);
+  return `${url}?download=${encodeURIComponent(fileName)}`;
+}
+
+/** 한 번에 받는 최대 장수. 파일을 브라우저 메모리에 모으므로 너무 많으면 멈춘다 */
 export const MAX_BATCH = 100;
 
 const PARALLEL = 4;
@@ -12,10 +29,10 @@ export type ZipItem = { url: string; fileName: string };
 export type ZipResult = { zip: Uint8Array; failed: string[] };
 
 /**
- * 원본을 받아 zip으로 묶는다. JPEG는 이미 압축돼 있어 압축 없이(level 0) 넣는다 — 원본 바이트가 그대로 들어간다.
+ * 파일을 받아 zip으로 묶는다. JPEG는 이미 압축돼 있어 압축 없이(level 0) 넣는다 — 받은 바이트가 그대로 들어간다.
  * 일부가 실패해도 나머지로 만들고 실패한 파일 이름을 돌려준다. signal 로 취소하면 AbortError
  */
-export async function zipOriginals(
+export async function zipFiles(
   items: ZipItem[],
   onProgress: (done: number) => void,
   signal?: AbortSignal,

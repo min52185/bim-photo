@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { loadImage, renderWithBoard, type Board } from "@/lib/board";
-import { SINGLE_CATEGORIES } from "@/lib/categories";
+import { inOrder, TEAMS, type Category } from "@/lib/categories";
 import {
   LOCATION_KEY,
   LOCATION_TTL_MS,
@@ -15,12 +15,12 @@ import {
   saveSiteId,
   type FieldLocation,
 } from "@/lib/field-location";
+import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
 import { QrScanner } from "./qr-scanner";
 
-export type FieldSite = { id: string; code: string; name: string };
+export type FieldSite = { id: string; code: string; name: string; role: Role };
 
-type Category = (typeof SINGLE_CATEGORIES)[number];
 type Shot = { file: File; takenAt: Date };
 type Pending = { id: string; original: Blob; display: Blob; thumb: Blob; takenAt: Date };
 
@@ -71,7 +71,9 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   const [scanError, setScanError] = useState("");
   const [shot, setShot] = useState<Shot | null>(null);
   const [preview, setPreview] = useState("");
-  const [cats, setCats] = useState<Category[]>([]);
+  const [chosen, setChosen] = useState<Category[]>([]);
+  const [urgentOn, setUrgentOn] = useState(false);
+  const [alert, setAlert] = useState<{ ok: boolean; text: string } | null>(null);
   const [workTypes, setWorkTypes] = useState<string[]>([]);
   const [work, setWork] = useState("");
   const [workDirect, setWorkDirect] = useState(false);
@@ -83,6 +85,14 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   const [done, setDone] = useState(0);
   const [toast, setToast] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // 감리 회원은 감리 분류만 올린다 (D-35)
+  const categories = site ? categoriesFor(site.role) : [];
+  const supervisor = site?.role === "supervisor";
+  const cats = useMemo(() => (supervisor ? (["감리"] as Category[]) : chosen), [supervisor, chosen]);
+  // 긴급은 받을 팀이 있는 분류에만 (D-38)
+  const urgentTeams = TEAMS.filter((t) => cats.includes(t));
+  const urgent = urgentOn && urgentTeams.length > 0;
 
   function chooseSite(id: string) {
     saveSiteId(id);
@@ -110,7 +120,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         ? {
             siteName: site.name,
             location: location.label,
-            categories: SINGLE_CATEGORIES.filter((c) => cats.includes(c)).join(" · ") || "(분류를 고르세요)",
+            categories: inOrder(cats).join(" · ") || "(분류를 고르세요)",
             workType: work || "(공종을 고르세요)",
             note,
             takenAt: shot.takenAt,
@@ -211,6 +221,8 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         is_construction: cats.includes("시공"),
         is_safety: cats.includes("안전"),
         is_quality: cats.includes("품질"),
+        is_supervision: cats.includes("감리"),
+        is_urgent: urgent,
         work_type: work.trim(),
         note: note.trim() || null,
         original_path: path("original"),
@@ -228,10 +240,26 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
       setPreview("");
       setNote("");
       setPending(null);
+      setUrgentOn(false); // 긴급은 사진마다 정한다. 연속 촬영에 이어지지 않는다
       setPhase("idle");
+      if (urgent) setAlert(await sendUrgent(p.id));
     } catch (e) {
       setUploadError((e as Error).message);
       setPhase("error");
+    }
+  }
+
+  // 사진은 이미 올라갔다. 알림이 실패해도 사진을 다시 올리지 않고, 전화로 알리도록 안내한다
+  async function sendUrgent(photoId: string) {
+    try {
+      const res = await fetch(`/api/photos/${photoId}/urgent`, { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      if (body.delivered === 0)
+        return { ok: false, text: `${body.people}명 중 알림을 받은 사람이 없습니다. 지금 전화로 알리세요` };
+      return { ok: true, text: `긴급 알림을 ${body.people}명 중 ${body.delivered}명에게 보냈습니다. 위험하면 전화로도 알리세요` };
+    } catch (e) {
+      return { ok: false, text: `긴급 알림을 보내지 못했습니다 (${(e as Error).message}). 지금 전화로 알리세요` };
     }
   }
 
@@ -312,25 +340,53 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             </button>
           )}
 
-          {/* 분류 (W-08) — 여러 개, 최소 1개, 항상 시공 → 안전 → 품질 */}
+          {/* 분류 (W-08) — 여러 개, 최소 1개, 항상 시공 → 안전 → 품질 → 감리. 감리 회원은 감리로 고정 */}
           <div>
             <p className="mb-1.5 text-sm font-semibold">분류</p>
-            <div className="grid grid-cols-3 gap-2">
-              {SINGLE_CATEGORIES.map((c) => {
-                const on = cats.includes(c);
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCats(on ? cats.filter((x) => x !== c) : [...cats, c])}
-                    className={`rounded-xl border-2 py-3 text-lg font-bold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
-                  >
-                    {c}
-                  </button>
-                );
-              })}
-            </div>
+            {supervisor ? (
+              <p className="rounded-xl bg-brand-soft px-3 py-3 font-semibold text-brand">감리 사진으로 올립니다</p>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {categories.map((c) => {
+                  const on = cats.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setChosen(on ? chosen.filter((x) => x !== c) : [...chosen, c])}
+                      className={`rounded-xl border-2 py-3 text-lg font-bold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
+
+          {/* 긴급 (W-18) — 고른 분류의 팀과 관리자에게 바로 알림. 사진마다 정한다 */}
+          {!supervisor && (
+            <label
+              className={`flex min-h-11 items-center gap-3 rounded-xl border-2 px-3 py-2.5 ${
+                urgent ? "border-red-600 bg-red-50" : "border-slate-300"
+              } ${urgentTeams.length === 0 ? "opacity-50" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={urgent}
+                disabled={urgentTeams.length === 0}
+                onChange={(e) => setUrgentOn(e.target.checked)}
+                className="h-5 w-5 accent-red-600"
+              />
+              <span className="text-sm">
+                <span className="font-bold text-red-700">긴급</span>
+                {urgentTeams.length > 0
+                  ? ` — ${urgentTeams.join(" · ")}팀과 관리자에게 바로 알립니다`
+                  : " — 시공 · 안전 · 품질 중 하나를 고르면 쓸 수 있습니다"}
+              </span>
+            </label>
+          )}
 
           {/* 공종 (W-09) — 목록에서 고르거나 직접. 비울 수 없다 */}
           <div>
@@ -412,15 +468,27 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             <p className="text-sm text-slate-500">이 위치에 올립니다</p>
             <p className="mt-1 text-xl font-bold">📍 {location.label}</p>
             <p className="mt-2 text-sm text-slate-600">
-              {SINGLE_CATEGORIES.filter((c) => cats.includes(c)).join(" · ")} · {work}
+              {inOrder(cats).join(" · ")} · {work}
               {note && ` · ${note}`}
             </p>
+            {cats.includes("감리") && !supervisor && (
+              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">감리에게도 보이는 사진입니다</p>
+            )}
+            {urgent && (
+              <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm font-semibold text-red-700">
+                긴급 — {urgentTeams.join(" · ")}팀과 관리자에게 바로 알림이 갑니다. 알림은 되돌릴 수 없습니다
+              </p>
+            )}
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setConfirming(false)} className="rounded-xl border border-slate-300 py-3 font-semibold">
                 취소
               </button>
-              <button type="button" onClick={upload} className="rounded-xl bg-brand py-3 font-semibold text-white">
-                올리기
+              <button
+                type="button"
+                onClick={upload}
+                className={`rounded-xl py-3 font-semibold text-white ${urgent ? "bg-red-600" : "bg-brand"}`}
+              >
+                {urgent ? "긴급으로 올리기" : "올리기"}
               </button>
             </div>
           </div>
@@ -431,6 +499,20 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         <p className="fixed inset-x-4 top-20 z-30 mx-auto max-w-md rounded-xl bg-emerald-600 p-3 text-center font-semibold text-white shadow-lg">
           ✓ {toast}
         </p>
+      )}
+
+      {alert && (
+        <div
+          role="alert"
+          className={`fixed inset-x-4 top-20 z-30 mx-auto flex max-w-md items-start gap-2 rounded-xl p-3 font-semibold text-white shadow-lg ${
+            alert.ok ? "bg-slate-900" : "bg-red-600"
+          }`}
+        >
+          <p className="flex-1">{alert.text}</p>
+          <button type="button" onClick={() => setAlert(null)} className="min-h-11 rounded-lg bg-white/20 px-3">
+            닫기
+          </button>
+        </div>
       )}
 
       {scanning && <QrScanner onText={onQrText} onClose={() => setScanning(false)} />}

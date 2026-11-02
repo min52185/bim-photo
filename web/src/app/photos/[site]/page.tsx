@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { requireUser } from "@/lib/auth";
 import { loadPhotoScreen, SCOPE_LABEL, type PhotoScreen as Screen, type Scope } from "@/lib/photos";
+import { categoriesFor } from "@/lib/roles";
+import { FindBar } from "./find-bar";
 import { PhotoBrowser } from "./photo-browser";
 
 export const metadata: Metadata = { title: "사진" };
@@ -27,19 +29,25 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
   const r = first(query.r);
   const scope = first(query.scope);
   const embed = first(query.embed) === "1";
+  // 찾기 조건 (P-12)
+  const level = first(query.level);
+  const unit = first(query.unit);
+  const from = first(query.from);
+  const to = first(query.to);
   // 처음 열 분류 탭 · 걸러 보기 (3D 보기에서 고른 조건, D-29)
   const initial = { cat: first(query.cat), status: first(query.status), work: first(query.work) };
+  const keep = { ...initial, embed: embed ? "1" : undefined };
 
-  // 범위를 바꿔도 동 · Room 번호 · 처음 조건 · 패널 모양은 그대로 둔다 (다시 좁힐 수 있게)
+  // 범위를 바꿔도 동 · Room 번호 · 기간 · 처음 조건 · 패널 모양은 그대로 둔다 (다시 좁힐 수 있게)
   const hrefFor = (s: string | undefined) => {
-    const q = Object.entries({ b, r, scope: s, ...initial, embed: embed ? "1" : undefined }).filter(
+    const q = Object.entries({ b, r, level, unit, from, to, scope: s, ...keep }).filter(
       (e): e is [string, string] => Boolean(e[1]),
     );
     return `/photos/${encodeURIComponent(siteCode)}?${new URLSearchParams(q)}`;
   };
-  await requireUser(hrefFor(scope));
+  const user = await requireUser(hrefFor(scope));
 
-  const screen = await loadPhotoScreen(siteCode, { b, r, scope });
+  const screen = await loadPhotoScreen(siteCode, user.id, { b, r, scope, level, unit, from, to });
 
   return (
     <>
@@ -48,27 +56,34 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
         {screen.kind === "ok" ? (
           <>
             <Breadcrumb screen={screen} hrefFor={hrefFor} />
-            <nav className="flex flex-wrap gap-1.5" aria-label="범위">
-              {screen.scopes.map((s) => (
-                <Link
-                  key={s}
-                  href={hrefFor(s)}
-                  className={`inline-flex min-h-11 items-center rounded-full border px-3 text-sm ${
-                    s === screen.scope ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  {SCOPE_LABEL[s]}
-                </Link>
-              ))}
-            </nav>
+            {/* 방을 눌러 들어오면 넓혀 보기, 아니면 찾기 줄로 좁힌다 */}
+            {screen.space && (
+              <nav className="flex flex-wrap gap-1.5" aria-label="범위">
+                {screen.scopes.map((s) => (
+                  <Link
+                    key={s}
+                    href={hrefFor(s)}
+                    className={`inline-flex min-h-11 items-center rounded-full border px-3 text-sm ${
+                      s === screen.scope ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    {SCOPE_LABEL[s]}
+                  </Link>
+                ))}
+              </nav>
+            )}
+            <FindBar siteCode={screen.site.code} find={screen.find} keep={keep} open={!embed} />
             <PhotoBrowser
               photos={screen.photos}
               showSpace={screen.scope !== "space"}
-              initial={initial}
+              initial={{ ...initial, photo: first(query.photo) }}
               zipName={`${screen.site.code}_사진`}
+              categories={categoriesFor(screen.role)}
+              me={{ id: user.id, name: user.name, role: screen.role }}
+              siteName={screen.site.name}
             />
             {screen.truncated && (
-              <p className="text-xs text-slate-500">최근 300장만 보여줍니다. 범위를 좁혀 보세요.</p>
+              <p className="text-xs text-slate-500">최근 300장만 보여줍니다. 찾기로 범위나 기간을 좁혀 보세요.</p>
             )}
           </>
         ) : (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
+import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { FieldApp, type FieldSite } from "./field-app";
 
@@ -16,19 +17,18 @@ export default function FieldPage() {
   );
 }
 
-type Row = { sites: { id: string; code: string; name: string } | null };
+type Row = { role: Role; sites: { id: string; code: string; name: string } | null };
 
 async function Field() {
   const user = await requireUser("/field");
   const supabase = await createClient();
   const { data } = await supabase
     .from("site_members")
-    .select("sites (id, code, name)")
+    .select("role, sites (id, code, name)")
     .eq("user_id", user.id)
     .overrideTypes<Row[], { merge: false }>();
   const sites: FieldSite[] = (data ?? [])
-    .map((m) => m.sites)
-    .filter((s): s is NonNullable<Row["sites"]> => s !== null)
+    .flatMap((m) => (m.sites ? [{ ...m.sites, role: m.role }] : []))
     .sort((a, b) => a.code.localeCompare(b.code));
 
   if (sites.length === 0) {

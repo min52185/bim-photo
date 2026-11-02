@@ -13,11 +13,16 @@ const supabaseUrl = (process.env.SUPABASE_URL ?? "").replace(/\/+$/, "").replace
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  // 브라우저에 보내는 값은 이 두 개뿐 — Supabase 주소와 공개 키(anon / publishable).
-  // service_role · APS_CLIENT_SECRET 은 여기에 넣지 않는다 (CLAUDE.md)
+  // 브라우저에 보내는 값은 이 세 개뿐 — Supabase 주소와 공개 키(anon / publishable), 웹 푸시 공개 키.
+  // service_role · APS_CLIENT_SECRET · VAPID_PRIVATE_KEY 는 여기에 넣지 않는다 (CLAUDE.md)
   env: {
     NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? "",
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "",
+  },
+  // 알림을 받는 서비스 워커는 고치면 바로 반영되어야 한다
+  async headers() {
+    return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] }];
   },
   turbopack: {
     rules: {

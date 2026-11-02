@@ -1,13 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { inTab, tabsOf, toTab, type Tab } from "@/lib/categories";
-import { MAX_BATCH, saveAs, zipOriginals } from "@/lib/photo-zip";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { inTab, tabsOf, toTab, type Category, type Tab } from "@/lib/categories";
+import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type FileKind } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
+import { PhotoActions, type Me } from "./photo-actions";
 
-/** 주소로 정하는 처음 값 (cat · status · work, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
-export type Initial = { cat?: string; status?: string; work?: string };
+/** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
+export type Initial = { cat?: string; status?: string; work?: string; photo?: string };
 
 const STATUS_LABEL = { open: "조치 전", resolved: "조치 완료" } as const;
 
@@ -20,23 +21,26 @@ const dateText = new Intl.DateTimeFormat("ko-KR", {
   hour12: false,
 });
 
-/** 한 장 받기 — 주소에 download 를 붙이면 저장소가 파일로 내려준다 */
-const downloadUrl = (p: Photo) => `${p.originalUrl}?download=${encodeURIComponent(p.fileName)}`;
-
 const uniq = (values: (string | null)[]) =>
   [...new Set(values.filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b, "ko"));
 
-/** 걸러 보기 (P-03) · 분류 탭 (P-04) · 사진 목록 (P-05) · 크게 보기 (P-06) · 여러 장 받기 (P-09). 범위는 주소로 바꾼다 */
+/** 걸러 보기 (P-03) · 분류 탭 (P-04) · 사진 목록 (P-05) · 크게 보기 (P-06) · 여러 장 받기 (P-09, P-13). 범위는 주소로 바꾼다 */
 export function PhotoBrowser({
   photos,
   showSpace,
   initial = {},
   zipName,
+  categories,
+  me,
+  siteName,
 }: {
   photos: Photo[];
   showSpace: boolean;
   initial?: Initial;
   zipName: string;
+  categories: readonly Category[];
+  me: Me;
+  siteName: string;
 }) {
   const spaceTypes = useMemo(() => uniq(photos.map((p) => p.spaceType)), [photos]);
   const workTypes = useMemo(() => uniq(photos.map((p) => p.workType)), [photos]);
@@ -45,8 +49,10 @@ export function PhotoBrowser({
   // 그 범위에 없는 공종 · 맞지 않는 상태는 무시하고 전체로
   const [workType, setWorkType] = useState(initial.work && workTypes.includes(initial.work) ? initial.work : "");
   const [status, setStatus] = useState(initial.status === "open" || initial.status === "resolved" ? initial.status : "");
-  const [tab, setTab] = useState<Tab>(toTab(initial.cat));
-  const [opened, setOpened] = useState<Photo | null>(null);
+  const [chosenTab, setTab] = useState<Tab>(toTab(initial.cat));
+  // 고치면 화면이 새 값을 다시 받으므로 사진이 아니라 번호로 기억한다. 취소한 사진은 사라져 저절로 닫힌다
+  const [openedId, setOpenedId] = useState(initial.photo ?? "");
+  const opened = photos.find((p) => p.id === openedId);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
@@ -57,7 +63,9 @@ export function PhotoBrowser({
       (!workType || p.workType === workType) &&
       (!status || p.status === status),
   );
-  const tabs = tabsOf(filtered.map((p) => p.categoryKey));
+  const tabs = tabsOf(filtered.map((p) => p.categoryKey), categories);
+  // 이 사람에게 없는 탭(감리 회원의 [안전] 등)이 주소로 오면 전체로
+  const tab = tabs.some((t) => t.tab === chosenTab) ? chosenTab : "전체";
   const shown = filtered.filter((p) => inTab(tab, p.categoryKey));
 
   function toggle(p: Photo) {
@@ -131,17 +139,17 @@ export function PhotoBrowser({
       <Photos
         photos={shown}
         bySpace={showSpace}
-        onOpen={selecting ? toggle : setOpened}
+        onOpen={selecting ? toggle : (p) => setOpenedId(p.id)}
         selected={selecting ? selected : undefined}
         empty={tab === "전체" ? "조건에 맞는 사진이 없습니다" : `조건에 맞는 ${tab} 사진이 없습니다`}
       />
 
-      {opened && <Viewer photo={opened} onClose={() => setOpened(null)} />}
+      {opened && <Viewer photo={opened} me={me} siteName={siteName} onClose={() => setOpenedId("")} />}
     </div>
   );
 }
 
-/** 여러 장 받기 (P-09). 고른 사진의 원본을 zip 하나로 받는다. 한 장이면 그 파일 그대로 */
+/** 여러 장 받기 (P-09, P-13). 고른 사진을 원본이나 보드판 사진으로 zip 하나에 묶어 받는다. 한 장이면 그 파일 그대로 */
 function SelectBar({
   chosen,
   shown,
@@ -163,17 +171,17 @@ function SelectBar({
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  async function download() {
+  async function download(kind: FileKind) {
     setMessage("");
     if (chosen.length === 1) {
-      window.location.assign(downloadUrl(chosen[0]));
+      window.location.assign(downloadUrl(chosen[0], kind));
       return;
     }
     abort.current = new AbortController();
     setDone(0);
     try {
-      const { zip, failed } = await zipOriginals(
-        chosen.map((p) => ({ url: p.originalUrl, fileName: p.fileName })),
+      const { zip, failed } = await zipFiles(
+        chosen.map((p) => fileOf(p, kind)),
         setDone,
         abort.current.signal,
       );
@@ -190,6 +198,8 @@ function SelectBar({
     }
   }
 
+  const onDownload = (e: MouseEvent<HTMLButtonElement>) => download(e.currentTarget.dataset.kind as FileKind);
+
   const button = "min-h-11 rounded-lg border border-slate-300 px-2.5 hover:bg-slate-50 disabled:opacity-50";
   return (
     <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-sm">
@@ -203,14 +213,24 @@ function SelectBar({
         >
           {allShown ? "모두 해제" : "이 탭 모두 선택"}
         </button>
-        <button
-          type="button"
-          disabled={chosen.length === 0 || tooMany || done !== null}
-          onClick={download}
-          className="min-h-11 rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-50"
-        >
-          {done === null ? "원본 받기" : `준비 중 ${done} / ${chosen.length}`}
-        </button>
+        {done === null ? (
+          (["original", "board"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              disabled={chosen.length === 0 || tooMany}
+              data-kind={kind}
+              onClick={onDownload}
+              className="min-h-11 rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-50"
+            >
+              {FILE_KIND_LABEL[kind]} 받기
+            </button>
+          ))
+        ) : (
+          <span className="font-semibold tabular-nums">
+            준비 중 {done} / {chosen.length}
+          </span>
+        )}
         <button
           type="button"
           onClick={() => (done === null ? onClose() : abort.current?.abort())}
@@ -222,7 +242,7 @@ function SelectBar({
       <p className={`text-xs ${tooMany || message ? "text-red-600" : "text-slate-500"}`}>
         {tooMany
           ? `한 번에 ${MAX_BATCH}장까지 받을 수 있습니다`
-          : message || "사진을 눌러 고르세요. 원본은 촬영한 화질 그대로이고 보드판이 없습니다"}
+          : message || "사진을 눌러 고르세요. 원본은 촬영 화질 그대로이고 보드판이 없습니다. 보드판 사진은 보고서용입니다"}
       </p>
     </div>
   );
@@ -355,6 +375,9 @@ function PhotoGrid({
               {p.status === "resolved" && (
                 <span className="absolute right-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-xs text-white">조치 완료</span>
               )}
+              {p.isUrgent && (
+                <span className="absolute bottom-1 left-1 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white">긴급</span>
+              )}
             </span>
             <span className="flex flex-wrap gap-1">
               {p.categoryKey.split(",").map((c) => (
@@ -368,6 +391,7 @@ function PhotoGrid({
             {p.note && <span className="line-clamp-2 text-xs text-slate-700">{p.note}</span>}
             <span className="text-xs text-slate-500">
               {dateText.format(new Date(p.takenAt))} · {p.uploaderName}
+              {p.editedAt && " · 고침"}
             </span>
           </button>
         </li>
@@ -376,8 +400,8 @@ function PhotoGrid({
   );
 }
 
-/** 크게 보기 (P-06) · 원본 받기 (P-08). 화면은 표시용 사진(긴 변 1920px, 보드판 합성), 받는 것은 촬영한 그대로의 원본 */
-function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
+/** 크게 보기 (P-06) · 받기 (P-08, P-13) · 고치기 (P-10, P-11). 화면은 표시용 사진(긴 변 1920px, 보드판 합성) */
+function Viewer({ photo, me, siteName, onClose }: { photo: Photo; me: Me; siteName: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -387,8 +411,9 @@ function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col bg-black/90 p-3" onClick={onClose}>
       <div className="flex items-start justify-between gap-3 text-sm text-white">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-semibold">
+            {photo.isUrgent && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-xs">긴급</span>}
             {photo.categoryKey} · {photo.workType} · {STATUS_LABEL[photo.status]}
           </span>
           <span className="text-white/80">
@@ -396,21 +421,28 @@ function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
           </span>
           {photo.note && <span>{photo.note}</span>}
         </div>
-        <div className="flex shrink-0 gap-2">
-          <a
-            href={downloadUrl(photo)}
-            onClick={(e) => e.stopPropagation()}
-            title="촬영한 화질 그대로 받습니다. 원본에는 보드판이 없습니다"
-            className="inline-flex min-h-11 items-center rounded bg-white px-3 font-semibold text-slate-900"
-          >
-            원본 받기
-          </a>
-          <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/40 px-3">
-            닫기
-          </button>
-        </div>
+        <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded border border-white/40 px-3">
+          닫기
+        </button>
       </div>
-      <div className="relative mt-3 flex-1">
+      <div className="mt-2 flex flex-wrap gap-2 text-sm text-white" onClick={(e) => e.stopPropagation()}>
+        <a
+          href={downloadUrl(photo, "original")}
+          title="촬영한 화질 그대로 받습니다. 원본에는 보드판이 없습니다"
+          className="inline-flex min-h-11 items-center rounded bg-white px-3 font-semibold text-slate-900"
+        >
+          원본 받기
+        </a>
+        <a
+          href={downloadUrl(photo, "board")}
+          title="보드판이 합성된 사진을 받습니다 (긴 변 1920px). 보고서에 넣을 때 씁니다"
+          className="inline-flex min-h-11 items-center rounded bg-white px-3 font-semibold text-slate-900"
+        >
+          보드판 사진 받기
+        </a>
+        <PhotoActions photo={photo} me={me} siteName={siteName} />
+      </div>
+      <div className="relative mt-3 min-h-0 flex-1">
         <Image src={photo.displayUrl} alt={photo.note ?? photo.workType} fill unoptimized sizes="100vw" className="object-contain" />
       </div>
     </div>

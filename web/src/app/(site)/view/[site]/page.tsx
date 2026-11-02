@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
+import { categoriesFor } from "@/lib/roles";
 import { getMembership } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import type { PhotoStat } from "@/lib/view-filter";
@@ -24,7 +25,7 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
   const user = await requireUser(`/view/${encodeURIComponent(siteCode)}`);
   const membership = await getMembership(user.id, siteCode);
   if (!membership) return <Message>{`등록되지 않았거나 볼 권한이 없는 현장입니다 (${siteCode})`}</Message>;
-  const { site } = membership;
+  const { site, role } = membership;
 
   const supabase = await createClient();
   const { data: models } = await supabase
@@ -81,6 +82,7 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
       defaultBuilding={model.default_building_code}
       photos={stats}
       rooms={rooms}
+      categories={categoriesFor(role)}
     />
   );
 }

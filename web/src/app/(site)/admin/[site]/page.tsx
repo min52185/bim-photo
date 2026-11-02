@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { AdminShell } from "@/components/admin-shell";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { siteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/server";
-import { CancelInviteButton, CopyButton, InviteForm } from "./members-client";
+import { CancelInviteButton, CopyButton, InviteForm, TeamPicker } from "./members-client";
 
 export const metadata: Metadata = { title: "구성원" };
 
@@ -20,8 +21,6 @@ export default function MembersPage({ params }: PageProps<"/admin/[site]">) {
     </Suspense>
   );
 }
-
-const ROLE = { admin: "관리자", member: "작성자" } as const;
 
 // 받지 않은 초대 (그 현장 관리자만 읽힘 — 003 invitations_read_admin). 만료 여부는 요청 때 계산
 async function openInvites(siteId: string) {
@@ -40,13 +39,16 @@ async function Members({ siteId }: { siteId: string }) {
   const supabase = await createClient();
   const origin = siteOrigin(await headers());
 
-  const { data: members } = await supabase.from("site_members").select("user_id, role").eq("site_id", siteId);
+  const { data: members } = await supabase.from("site_members").select("user_id, role, teams").eq("site_id", siteId);
   const ids = (members ?? []).map((m) => m.user_id);
   // 관리자는 자기 현장 구성원의 이름을 읽을 수 있다 (003 profiles_read_site_admin)
   const { data: profiles } = ids.length
     ? await supabase.from("profiles").select("user_id, display_name").in("user_id", ids)
     : { data: [] };
   const nameOf = new Map((profiles ?? []).map((p) => [p.user_id, p.display_name]));
+  // 긴급 알림을 켠 사람 (구독 주소는 관리자에게도 보이지 않는다)
+  const { data: pushIds } = await supabase.rpc("members_with_push", { p_site_id: siteId });
+  const withPush = new Set((pushIds ?? []) as string[]);
 
   const invites = await openInvites(siteId);
 
@@ -59,13 +61,22 @@ async function Members({ siteId }: { siteId: string }) {
             .map((m) => ({ ...m, name: nameOf.get(m.user_id) ?? "(이름 없음)" }))
             .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name, "ko") : a.role === "admin" ? -1 : 1))
             .map((m) => (
-              <li key={m.user_id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                <span>{m.name}</span>
-                <span className="text-slate-500">{ROLE[m.role as keyof typeof ROLE]}</span>
+              <li key={m.user_id} className="flex flex-col gap-2 px-4 py-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span>{m.name}</span>
+                  <span className="text-slate-500">
+                    {ROLE_LABEL[m.role as Role]}
+                    {m.role !== "supervisor" && (withPush.has(m.user_id) ? " · 알림 켜짐" : " · 알림 꺼짐")}
+                  </span>
+                </div>
+                {m.role !== "supervisor" && <TeamPicker siteId={siteId} userId={m.user_id} teams={m.teams} />}
               </li>
             ))}
         </ul>
-        <p className="text-xs text-slate-500">역할 바꾸기 · 구성원 빼기는 확장안입니다 (A-03)</p>
+        <p className="text-xs text-slate-500">
+          긴급 사진은 그 분류의 팀과 관리자에게 알림이 갑니다. 알림은 각자 내 현장 화면에서 켭니다. 역할 바꾸기 · 구성원 빼기는
+          확장안입니다 (A-03)
+        </p>
       </section>
 
       <section className="flex flex-col gap-3">
@@ -82,7 +93,7 @@ async function Members({ siteId }: { siteId: string }) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate">{inv.email}</span>
                   <span className="shrink-0 text-slate-500">
-                    {ROLE[inv.role as keyof typeof ROLE]}
+                    {ROLE_LABEL[inv.role as Role]}
                     {inv.expired && " · 만료됨"}
                   </span>
                 </div>

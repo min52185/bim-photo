@@ -1,4 +1,5 @@
 import "server-only";
+import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseUrl } from "@/lib/supabase/config";
 
@@ -17,6 +18,7 @@ export const SCOPE_LABEL: Record<Scope, string> = {
 
 export type Photo = {
   id: string;
+  siteId: string;
   buildingName: string;
   level: string | null;
   unit: string | null;
@@ -28,11 +30,27 @@ export type Photo = {
   note: string | null;
   status: "open" | "resolved";
   takenAt: string;
+  uploaderId: string;
   uploaderName: string;
+  isUrgent: boolean; // 긴급 (D-38)
+  ackedBy: string[]; // 긴급 사진을 확인한 사람
+  editedAt: string | null; // 고친 적이 있으면 그 시각 (D-36)
   thumbUrl: string;
   displayUrl: string;
   originalUrl: string;
   fileName: string; // 받았을 때 파일 이름 (P-08, P-09)
+};
+
+/** 찾기 조건 (P-12, 데이터 형식 12장). 서버에서 거른다 (D-37) */
+export type FindValues = { b: string; level: string; unit: string; r: string; from: string; to: string };
+
+/** 찾기 줄의 값과 고를 수 있는 것. 앞 칸을 고르면 뒤 칸이 좁혀진다 */
+export type FindState = {
+  values: FindValues;
+  buildings: { code: string; name: string }[];
+  levels: string[];
+  units: string[];
+  spaces: { roomNumber: string; label: string }[];
 };
 
 export type PhotoScreen =
@@ -41,11 +59,13 @@ export type PhotoScreen =
   | { kind: "no-space"; siteCode: string; buildingCode: string; roomNumber: string }
   | {
       kind: "ok";
-      site: { code: string; name: string };
+      site: { id: string; code: string; name: string };
+      role: Role;
       building: { code: string; name: string } | null;
       space: { roomNumber: string; name: string; level: string | null; unit: string | null } | null;
       scope: Scope;
       scopes: Scope[]; // 이 주소에서 고를 수 있는 범위 (좁은 것부터)
+      find: FindState;
       photos: Photo[];
       truncated: boolean;
     };
@@ -65,9 +85,31 @@ function downloadName(siteCode: string, p: { id: string; room_number: string; ta
   return `${name.replace(/[\s/\\:*?"<>|]+/g, "-")}.${extension}`;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const uniqSorted = (values: (string | null)[]) =>
+  [...new Set(values.filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b, "ko", { numeric: true }));
+
+type SpaceRow = { room_number: string; name: string; level: string | null; unit: string | null };
+
+// 그 동의 공간 — 찾기 선택지용. Supabase는 한 번에 1000줄까지 주므로 나눠 읽는다
+async function spacesOf(supabase: Awaited<ReturnType<typeof createClient>>, buildingId: string) {
+  const all: SpaceRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await supabase
+      .from("spaces")
+      .select("room_number, name, level, unit")
+      .eq("building_id", buildingId)
+      .order("room_number")
+      .range(from, from + 999);
+    all.push(...((data ?? []) as SpaceRow[]));
+    if ((data ?? []).length < 1000) return all;
+  }
+}
+
 export async function loadPhotoScreen(
   siteCode: string,
-  query: { b?: string; r?: string; scope?: string },
+  userId: string,
+  query: { b?: string; r?: string; scope?: string; level?: string; unit?: string; from?: string; to?: string },
 ): Promise<PhotoScreen> {
   const supabase = await createClient();
   const b = query.b?.trim() || undefined;
@@ -76,17 +118,22 @@ export async function loadPhotoScreen(
   const { data: site } = await supabase.from("sites").select("id, code, name").eq("code", siteCode).maybeSingle();
   if (!site) return { kind: "no-site", siteCode };
 
-  let building: { id: string; code: string; name: string } | null = null;
-  if (b) {
-    const { data } = await supabase
-      .from("buildings")
-      .select("id, code, name")
-      .eq("site_id", site.id)
-      .eq("code", b)
-      .maybeSingle();
-    if (!data) return { kind: "no-building", siteCode, buildingCode: b };
-    building = data;
-  }
+  const { data: me } = await supabase
+    .from("site_members")
+    .select("role")
+    .eq("site_id", site.id)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const { data: buildingRows } = await supabase
+    .from("buildings")
+    .select("id, code, name")
+    .eq("site_id", site.id)
+    .order("code");
+  const buildings = buildingRows ?? [];
+
+  const building = b ? (buildings.find((x) => x.code === b) ?? null) : null;
+  if (b && !building) return { kind: "no-building", siteCode, buildingCode: b };
 
   let space: { room_number: string; name: string; level: string | null; unit: string | null } | null = null;
   if (building && r) {
@@ -114,7 +161,7 @@ export async function loadPhotoScreen(
   let photos = supabase
     .from("photo_list")
     .select(
-      "id, building_name, level, unit, room_number, space_name, space_type, category_key, work_type, note, status, taken_at, uploader_name, thumb_path, display_path, original_path",
+      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_type, note, status, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
     )
     .eq("site_code", site.code);
   if (scope !== "site" && building) photos = photos.eq("building_code", building.code);
@@ -122,19 +169,60 @@ export async function loadPhotoScreen(
   if (scope === "unit" && space?.unit) photos = photos.eq("unit", space.unit);
   if (scope === "space" && space) photos = photos.eq("room_number", space.room_number);
 
+  // 찾기 (P-12) — 공간을 고른 상태가 아니면 층 · 호로 좁히고, 기간은 언제나 함께 건다. 한국 시간 기준 (D-37)
+  const level = !space ? query.level?.trim() || "" : "";
+  const unit = !space ? query.unit?.trim() || "" : "";
+  const from = query.from && DAY.test(query.from) ? query.from : "";
+  const to = query.to && DAY.test(query.to) ? query.to : "";
+  if (level) photos = photos.eq("level", level);
+  if (unit) photos = photos.eq("unit", unit);
+  if (from) photos = photos.gte("taken_at", `${from}T00:00:00+09:00`);
+  if (to) photos = photos.lte("taken_at", `${to}T23:59:59.999+09:00`);
+
   const { data: rows, error } = await photos.order("taken_at", { ascending: false }).limit(LIMIT + 1);
   if (error) throw new Error(`사진을 읽지 못했습니다: ${error.message}`);
 
+  // 동이 하나인 현장은 동을 고를 필요가 없다
+  const findBuilding = building ?? (buildings.length === 1 ? buildings[0] : null);
+  const all = findBuilding ? await spacesOf(supabase, findBuilding.id) : [];
+  const shownLevel = scope === "site" || scope === "building" ? level : (space?.level ?? "");
+  const shownUnit = scope === "unit" || scope === "space" ? (space?.unit ?? "") : unit;
+  const onFloor = all.filter((s) => !shownLevel || s.level === shownLevel);
+  const narrowed = onFloor.filter((s) => !shownUnit || s.unit === shownUnit);
+
   return {
     kind: "ok",
-    site: { code: site.code, name: site.name },
+    site: { id: site.id, code: site.code, name: site.name },
+    role: me?.role ?? "member",
     building: building && { code: building.code, name: building.name },
     space: space && { roomNumber: space.room_number, name: space.name, level: space.level, unit: space.unit },
     scope,
     scopes,
+    find: {
+      values: {
+        b: findBuilding?.code ?? "",
+        level: shownLevel,
+        unit: shownUnit,
+        r: scope === "space" ? (space?.room_number ?? "") : "",
+        from,
+        to,
+      },
+      buildings: buildings.map((x) => ({ code: x.code, name: x.name })),
+      levels: uniqSorted(all.map((s) => s.level)),
+      units: uniqSorted(onFloor.map((s) => s.unit)),
+      // 층이나 호를 골라야 공간이 추려진다
+      spaces:
+        shownLevel || shownUnit
+          ? narrowed.map((s) => ({
+              roomNumber: s.room_number,
+              label: `${s.unit ? `${s.unit}호 ` : ""}${s.name} (${s.room_number})`,
+            }))
+          : [],
+    },
     truncated: (rows ?? []).length > LIMIT,
     photos: (rows ?? []).slice(0, LIMIT).map((p) => ({
       id: p.id,
+      siteId: p.site_id,
       buildingName: p.building_name,
       level: p.level,
       unit: p.unit,
@@ -146,7 +234,11 @@ export async function loadPhotoScreen(
       note: p.note,
       status: p.status,
       takenAt: p.taken_at,
+      uploaderId: p.uploader_id,
       uploaderName: p.uploader_name,
+      isUrgent: p.is_urgent,
+      ackedBy: p.acked_by ?? [],
+      editedAt: p.edited_at,
       thumbUrl: fileUrl(p.thumb_path),
       displayUrl: fileUrl(p.display_path),
       originalUrl: fileUrl(p.original_path),

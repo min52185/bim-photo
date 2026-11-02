@@ -2,11 +2,11 @@
 // 실행: node supabase/test/smoke-test.mjs
 //
 // 먼저 할 것 (supabase/README.md)
-//   1. SQL Editor 에서 migrations/002_v2.sql → migrations/003_service.sql → seed/demo.sql 실행
+//   1. SQL Editor 에서 migrations/002_v2.sql → 003_service.sql → 004_photo_workflow.sql → seed/demo.sql 실행
 //   2. Authentication 에 테스트 계정 3개를 만들고, 비밀번호를 .env.local 에 적기
 //
 // 테스트는 TEST 현장에서만 합니다. 실제 시연 현장(SNOWDON)에는 아무것도 쓰지 않습니다.
-// 실행할 때마다 TEST 현장에 테스트 사진 2장이 쌓입니다. 사진은 지울 수 없게 설계했기 때문입니다.
+// 실행할 때마다 TEST 현장에 테스트 사진 5장이 쌓입니다(1장은 취소 상태). 사진은 지울 수 없게 설계했기 때문입니다.
 // 현장 만들기 · 모델 올리기의 성공 경우는 한도(현장 3개, 하루 3번)를 쓰므로 여기서는 하지 않고,
 // 내 컴퓨터 PostgreSQL 검증에서 확인합니다. 초대는 TEST 현장에 받지 않은 초대 1개만 남깁니다.
 
@@ -19,7 +19,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const BUCKET = "photos";
 const CODE_RULE = /^[A-HJKMNP-Z2-9]{8}$/;          // 무작위 8자, 0 O 1 I L 제외
-const CATEGORY_KEYS = ["시공", "안전", "품질", "시공,안전", "시공,품질", "안전,품질", "시공,안전,품질"];
+const CATEGORIES = ["시공", "안전", "품질", "감리"];
+// 고정 순서로 만든 조합 이름 15개 (데이터 형식 5장)
+const CATEGORY_KEYS = Array.from({ length: 15 }, (_, i) => CATEGORIES.filter((_c, bit) => (i + 1) & (1 << bit)).join(","));
 
 // ---------- 설정 ----------
 function loadEnv() {
@@ -117,7 +119,7 @@ const insertPhoto = (as, row) =>
 
 // 보기도 구성원만 (D-26) — 작성자로 읽음
 const readPhoto = async (id) =>
-  (await rest(`photos?id=eq.${id}&select=id,status,uploader_id,uploader_name,uploaded_at,category_key`, { as: s.worker })).json?.[0];
+  (await rest(`photos?id=eq.${id}&select=*`, { as: s.worker })).json?.[0];
 
 const rpc = (fn, args, as) => rest(`rpc/${fn}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(args), as });
 
@@ -285,7 +287,7 @@ await check("범위로 조회 — 동 · 호 (P-02)", async () => {
   return `테스트동 101호 사진 ${r.json.length}장`;
 });
 
-await check("분류 탭 — 조합별 장수의 합 = 전체 (P-04, D-19)", async () => {
+await check("분류 조합 — 규칙에 있는 조합뿐, 조합별 합 = 전체 (S-06)", async () => {
   const r = await rest("photo_list?select=category_key&site_code=eq.TEST", { as: s.worker });
   expect(r.ok, why(r));
   const groups = new Map();
@@ -521,12 +523,120 @@ await check("사진 파일 삭제 (N-01)", async () => {
   return `HTTP ${r.status}`;
 });
 
+// ---------- 감리 · 고치기 · 취소 · 조치 완료 · 긴급 알림 (D-35 ~ D-38) ----------
+console.log("\n[감리 · 고치기 · 취소 · 조치 완료 · 긴급 알림]");
+
+async function addPhoto(fields) {
+  const id = randomUUID();
+  for (const p of Object.values(paths(s.TEST, id))) {
+    const r = await upload(s.worker, p, jpg);
+    expect(r.ok, `${p} — ${why(r)}`);
+  }
+  const r = await insertPhoto(s.worker, { id, site_id: s.TEST, space_id: s["T101-02"].id, ...paths(s.TEST, id), ...fields });
+  expect(r.status === 201, why(r));
+  return id;
+}
+
+await check("감리 분류 — 조합 이름은 맨 뒤 (W-08, D-35)", async () => {
+  s.id3 = await addPhoto({ is_quality: true, is_supervision: true, note: "연결 테스트 — 품질 + 감리 (가상)" });
+  const p = await readPhoto(s.id3);
+  expect(p?.category_key === "품질,감리", `분류 조합이 ${p?.category_key}`);
+  return "품질,감리";
+});
+
+await check("작성자가 자기 사진을 고침 — 보드판 새 파일, 시각 · 공간은 그대로 (P-10, D-36)", async () => {
+  const before = await readPhoto(s.id3);
+  const revision = randomUUID().replaceAll("-", "").slice(0, 8);
+  const display = `display/${s.TEST}/${s.id3}-${revision}.jpg`;
+  const thumb = `thumb/${s.TEST}/${s.id3}-${revision}.jpg`;
+  for (const p of [display, thumb]) {
+    const r = await upload(s.worker, p, jpg);
+    expect(r.ok, `${p} — ${why(r)}`);
+  }
+  const r = await rpc("edit_photo", {
+    p_photo_id: s.id3, p_is_construction: false, p_is_safety: true, p_is_quality: true, p_is_supervision: true,
+    p_work_type: "방수", p_note: "연결 테스트 — 고침 (가상)", p_display_path: display, p_thumb_path: thumb,
+  }, s.worker);
+  expect(r.ok, why(r));
+  const after = await readPhoto(s.id3);
+  expect(after.category_key === "안전,품질,감리" && after.work_type === "방수" && after.edited_at, JSON.stringify(after));
+  expect(after.taken_at === before.taken_at && after.space_id === before.space_id && after.original_path === before.original_path,
+    "자동 값이 바뀌었습니다");
+  const history = await rest(`photo_edits?select=action,editor_name,before,after&photo_id=eq.${s.id3}`, { as: s.worker });
+  expect(history.ok && history.json.length === 1 && history.json[0].before.category === "품질,감리", why(history));
+  return "이력 1건";
+});
+
+await check("다른 현장 사람은 고치지 못함", async () => {
+  const r = await rpc("edit_photo", {
+    p_photo_id: s.id3, p_is_construction: true, p_is_safety: false, p_is_quality: false, p_is_supervision: false,
+    p_work_type: "방수", p_note: "", p_display_path: paths(s.TEST, s.id3).display_path, p_thumb_path: paths(s.TEST, s.id3).thumb_path,
+  }, s.outsider);
+  expect(!r.ok, "고쳐졌습니다!");
+  return `HTTP ${r.status}`;
+});
+
+await check("조치 완료는 관리자만 (A-05)", async () => {
+  const blocked = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.worker);
+  expect(!blocked.ok, "작성자가 바꿨습니다!");
+  const r = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.admin);
+  expect(r.ok, why(r));
+  const p = await readPhoto(s.id3);
+  expect(p.status === "resolved" && p.resolved_by === s.admin.id, JSON.stringify(p));
+  return "resolved";
+});
+
+await check("취소하면 목록에서 빠지고 기록은 남음 (P-11)", async () => {
+  const id = await addPhoto({ is_construction: true, note: "연결 테스트 — 취소할 사진 (가상)" });
+  const r = await rpc("cancel_photo", { p_photo_id: id, p_reason: "연결 테스트" }, s.worker);
+  expect(r.ok, why(r));
+  const list = await rest(`photo_list?select=id&id=eq.${id}`, { as: s.worker });
+  expect(list.ok && list.json.length === 0, "목록에 남아 있습니다");
+  const row = await readPhoto(id);
+  expect(row?.canceled_at && row.cancel_reason === "연결 테스트", "기록이 없습니다");
+  return "목록 0, 기록 있음";
+});
+
+await check("긴급 — 받는 사람은 서버가 정하고 한 번만 (S-11)", async () => {
+  const id = await addPhoto({ is_safety: true, is_urgent: true, note: "연결 테스트 — 긴급 (가상)" });
+  const first = await rpc("urgent_recipients", { p_photo_id: id }, s.worker);
+  expect(first.ok, why(first));
+  expect(first.json.some((r) => r.user_id === s.admin.id), "관리자가 받는 사람에 없습니다");
+  expect(!first.json.some((r) => r.user_id === s.worker.id), "올린 본인이 들어 있습니다");
+  const again = await rpc("urgent_recipients", { p_photo_id: id }, s.worker);
+  expect(!again.ok, "두 번 보내졌습니다!");
+  const done = await rpc("record_urgent_alert", { p_photo_id: id, p_people: first.json.length, p_delivered: 0, p_gone: [] }, s.worker);
+  expect(done.ok, why(done));
+  s.urgent = id;
+  return `${first.json.length}명`;
+});
+
+await check("긴급 확인 — 누가 확인했는지 목록에 보임 (P-14)", async () => {
+  const r = await rpc("ack_photo", { p_photo_id: s.urgent }, s.admin);
+  expect(r.ok, why(r));
+  const list = await rest(`photo_list?select=acked_by,is_urgent&id=eq.${s.urgent}`, { as: s.worker });
+  expect(list.ok && list.json[0].is_urgent && list.json[0].acked_by.length === 1, why(list));
+  return list.json[0].acked_by.join(", ");
+});
+
+await check("사진 기록 직접 수정은 그대로 막힘 (N-01)", async () => {
+  const r = await rest(`photos?id=eq.${s.urgent}`, {
+    method: "PATCH",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ taken_at: "2000-01-01T00:00:00Z" }),
+    as: s.admin,
+  });
+  const p = await readPhoto(s.urgent);
+  expect(!r.ok || p.taken_at !== "2000-01-01T00:00:00+00:00", "촬영 시각이 바뀌었습니다!");
+  return `HTTP ${r.status}`;
+});
+
 // ---------- 요약 ----------
 const passed = results.filter(Boolean).length;
 console.log(`\n결과: ${passed} / ${results.length} 통과`);
 if (passed === results.length) {
   console.log("서버 완료 기준 충족 — 구성원만 올리고 보며, 비구성원 · 다른 현장 · 분류 없음 · 수정 · 삭제는 막힙니다.");
 }
-console.log("\n테스트 사진 2장이 TEST 현장(테스트동 101호 욕실1)에 남았습니다. 시연 현장 SNOWDON에는 영향이 없습니다.");
+console.log("\n테스트 사진 5장이 TEST 현장(테스트동 101호 욕실1)에 남았습니다(1장은 취소 상태). 시연 현장 SNOWDON에는 영향이 없습니다.");
 console.log(`TEST 현장에 받지 않은 초대(${INVITEE}) 1개가 있습니다. 다시 실행해도 늘지 않습니다.`);
 process.exitCode = passed === results.length ? 0 : 1;

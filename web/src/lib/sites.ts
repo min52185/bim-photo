@@ -1,9 +1,10 @@
 import "server-only";
+import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export type Membership = {
   site: { id: string; code: string; name: string };
-  role: "admin" | "member";
+  role: Role;
 };
 
 /** 로그인한 사람이 그 현장의 구성원이면 현장과 역할. 아니면 null (다른 현장은 RLS가 숨긴다, D-26) */

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptInviteButton } from "./accept-button";
 
@@ -21,13 +22,12 @@ export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
   );
 }
 
-const ROLE = { admin: "관리자", member: "작성자" } as const;
 
 type Invitation = {
   site_code: string;
   site_name: string;
   email: string;
-  role: keyof typeof ROLE;
+  role: Role;
   accepted: boolean;
   expired: boolean;
 };
@@ -49,7 +49,7 @@ async function Invite({ token }: { token: string }) {
         <p className="text-sm font-semibold text-brand">현장 초대</p>
         <h1 className="text-2xl font-bold">{inv.site_name}</h1>
         <p className="text-slate-600">
-          <b>{inv.email}</b> 님을 <b>{ROLE[inv.role]}</b>(으)로 초대했습니다.
+          <b>{inv.email}</b> 님을 <b>{ROLE_LABEL[inv.role]}</b>(으)로 초대했습니다.
         </p>
       </div>
 

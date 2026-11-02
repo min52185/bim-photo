@@ -1,12 +1,12 @@
 // 3D 보기의 볼 사진 고르기 (V-09) · 색칠 장수 (V-04, 결정 D-29)
 
-import { inTab } from "@/lib/categories";
+import { inTab, type Category } from "@/lib/categories";
 
 /** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 상태, 공종)만 */
 export type PhotoStat = { b: string; r: string; c: string; s: "open" | "resolved"; w: string };
 
 export type ViewFilter = {
-  cat: "" | "시공" | "안전" | "품질"; // "" = 전체
+  cat: "" | Category; // "" = 전체
   status: "" | "open" | "resolved";
   work: string; // "" = 전체
 };

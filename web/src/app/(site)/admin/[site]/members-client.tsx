@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { inputClass } from "@/components/auth-card";
+import { TEAMS } from "@/lib/categories";
 import { createClient } from "@/lib/supabase/client";
 
 /** 초대 링크 만들기 — 서버 함수 invite_member. 같은 이메일을 다시 초대하면 같은 링크 (데이터 형식 14장) */
@@ -45,6 +46,7 @@ export function InviteForm({ siteId, origin }: { siteId: string; origin: string 
         </label>
         <select name="role" defaultValue="member" aria-label="역할" className="rounded-lg border border-slate-300 px-2 py-3">
           <option value="member">작성자</option>
+          <option value="supervisor">감리</option>
           <option value="admin">관리자</option>
         </select>
         <button
@@ -83,6 +85,45 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
     >
       {done ? "복사됨" : label}
     </button>
+  );
+}
+
+/** 긴급 알림을 받는 팀 정하기 (A-06, 결정 D-38). 누르면 바로 저장된다 */
+export function TeamPicker({ siteId, userId, teams }: { siteId: string; userId: string; teams: string[] }) {
+  const router = useRouter();
+  const [value, setValue] = useState(teams);
+  const [error, setError] = useState("");
+
+  async function toggle(team: string) {
+    const next = value.includes(team) ? value.filter((t) => t !== team) : [...value, team];
+    const before = value;
+    setValue(next);
+    setError("");
+    const { error } = await createClient().rpc("set_member_teams", { p_site_id: siteId, p_user_id: userId, p_teams: next });
+    if (error) {
+      setValue(before);
+      setError(error.message);
+    } else router.refresh();
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {TEAMS.map((team) => {
+        const on = value.includes(team);
+        return (
+          <button
+            key={team}
+            type="button"
+            aria-pressed={on}
+            onClick={() => toggle(team)}
+            className={`min-h-11 rounded-lg border px-2.5 text-xs ${on ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"}`}
+          >
+            {team}팀
+          </button>
+        );
+      })}
+      {error && <span className="text-xs text-red-600">{error}</span>}
+    </div>
   );
 }
 

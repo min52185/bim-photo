@@ -91,7 +91,10 @@ npm run dev
 | `src/lib/space-list.ts` | 공간 목록 파일 읽기 · 거르기 (데이터 형식 11장). **애드인 `SpaceExport.cs`와 같은 규칙** — 12단계 자동 등록도 이것을 씀 |
 | `src/lib/site-origin.ts` | 초대 링크 · QR에 넣을 사이트 주소 (`SITE_URL`, 없으면 지금 주소) |
 | `src/components/admin-shell.tsx` | 관리자 화면 틀 — 관리자가 아니면 안내만 |
-| `src/lib/categories.ts` | 분류 탭 규칙 (그 분류가 들어간 사진을 모두 보여줌 — 데이터 형식 5장, D-33) |
+| `src/lib/categories.ts` · `roles.ts` | 분류 탭 규칙 (데이터 형식 5장, D-33), 역할별로 보이는 분류 (D-35) |
+| `src/app/photos/[site]/find-bar.tsx` | 찾기 줄 — 동 · 층 · 호 · 공간 · 기간 (P-12, D-37) |
+| `src/app/photos/[site]/photo-actions.tsx` | 사진 고치기 · 취소 · 조치 완료 · 이력 · 긴급 확인 (D-36, D-38) |
+| `src/app/api/photos/[id]/urgent/route.ts` · `public/sw.js` · `src/components/push-toggle.tsx` | 긴급 알림 보내기 · 받기 · 켜기 (데이터 형식 18장) |
 | `src/lib/field-location.ts` | 현장 웹의 현재 위치(폰에 저장, 30분) · QR 내용 해석 · QR로 위치 찾기 · 최근 공종 |
 | `src/lib/board.ts` | 보드판 합성 · 표시용(1920) · 썸네일(400) 만들기. 원본에는 그리지 않음 (D-09) |
 | `src/app/(site)/field/` | 사진 올리기 화면(`field-app.tsx`) · 화면 안 QR 찍기(`qr-scanner.tsx`, `@zxing/browser`) |
