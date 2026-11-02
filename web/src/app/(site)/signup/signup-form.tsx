@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { authErrorText, buttonClass, inputClass } from "@/components/auth-card";
+import { authErrorText, buttonClass, inputClass, Field } from "@/components/auth-card";
 import { createClient } from "@/lib/supabase/client";
 import { safeNextPath } from "@/lib/next-path";
 
@@ -43,10 +43,16 @@ export function SignupForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
-      <input name="name" required maxLength={30} autoComplete="name" placeholder="이름 (보드판 작성자로 들어갑니다)" className={inputClass} />
-      <input name="email" type="email" required autoComplete="email" placeholder="이메일" defaultValue={params.get("email") ?? ""} className={inputClass} />
-      <input name="password" type="password" required minLength={6} autoComplete="new-password" placeholder="비밀번호 (6자 이상)" className={inputClass} />
+    <form onSubmit={onSubmit} className="flex flex-col gap-4">
+      <Field label="이름" hint="보드판의 작성자로 들어갑니다">
+        <input name="name" required maxLength={30} autoComplete="name" className={inputClass} />
+      </Field>
+      <Field label="이메일">
+        <input name="email" type="email" required autoComplete="email" defaultValue={params.get("email") ?? ""} className={inputClass} />
+      </Field>
+      <Field label="비밀번호" hint="6자 이상">
+        <input name="password" type="password" required minLength={6} autoComplete="new-password" className={inputClass} />
+      </Field>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "가입 중…" : "가입하고 시작하기"}

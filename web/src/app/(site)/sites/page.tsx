@@ -73,7 +73,7 @@ async function SiteList() {
 
 function SiteLink({ href, children }: { href: string; children: string }) {
   return (
-    <Link href={href} className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
+    <Link href={href} className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
       {children}
     </Link>
   );

@@ -53,7 +53,7 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
                 <Link
                   key={s}
                   href={hrefFor(s)}
-                  className={`rounded-full border px-3 py-1 text-sm ${
+                  className={`inline-flex min-h-11 items-center rounded-full border px-3 text-sm ${
                     s === screen.scope ? "border-brand bg-brand text-white" : "border-slate-300 hover:bg-slate-50"
                   }`}
                 >

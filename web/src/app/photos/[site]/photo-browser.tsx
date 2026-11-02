@@ -104,7 +104,7 @@ export function PhotoBrowser({
             role="tab"
             aria-selected={t === active}
             onClick={() => setTab(t)}
-            className={`rounded-lg border px-2.5 py-1 text-sm ${
+            className={`min-h-11 rounded-lg border px-2.5 text-sm ${
               t === active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 hover:bg-slate-50"
             }`}
           >
@@ -125,7 +125,7 @@ export function PhotoBrowser({
         <button
           type="button"
           onClick={() => setSelecting(true)}
-          className="self-start rounded-lg border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50"
+          className="min-h-11 self-start rounded-lg border border-slate-300 px-3 text-sm hover:bg-slate-50"
         >
           여러 장 받기
         </button>
@@ -210,7 +210,7 @@ function SelectBar({
     }
   }
 
-  const button = "rounded-lg border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-50";
+  const button = "min-h-11 rounded-lg border border-slate-300 px-2.5 hover:bg-slate-50 disabled:opacity-50";
   return (
     <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -227,7 +227,7 @@ function SelectBar({
           type="button"
           disabled={chosen.length === 0 || tooMany || done !== null}
           onClick={download}
-          className="rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white disabled:opacity-50"
+          className="min-h-11 rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-50"
         >
           {done === null ? "원본 받기" : `준비 중 ${done} / ${chosen.length}`}
         </button>
@@ -267,7 +267,7 @@ function Filter({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-lg border border-slate-300 bg-white px-2 py-1"
+        className="min-h-11 rounded-lg border border-slate-300 bg-white px-2"
       >
         <option value="">전체</option>
         {options.map((o) => (
@@ -373,20 +373,20 @@ function PhotoGrid({
                 </span>
               )}
               {p.status === "resolved" && (
-                <span className="absolute right-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] text-white">조치 완료</span>
+                <span className="absolute right-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-xs text-white">조치 완료</span>
               )}
             </span>
             <span className="flex flex-wrap gap-1">
               {p.categoryKey.split(",").map((c) => (
-                <span key={c} className="rounded bg-brand-soft px-1.5 text-[11px] font-semibold text-brand">
+                <span key={c} className="rounded bg-brand-soft px-1.5 text-xs font-semibold text-brand">
                   {c}
                 </span>
               ))}
-              <span className="text-[11px] text-slate-500">{p.workType}</span>
+              <span className="text-xs text-slate-500">{p.workType}</span>
             </span>
             {showSpace && <span className="truncate text-xs font-medium">{spaceLabel(p)}</span>}
             {p.note && <span className="line-clamp-2 text-xs text-slate-700">{p.note}</span>}
-            <span className="text-[11px] text-slate-500">
+            <span className="text-xs text-slate-500">
               {dateText.format(new Date(p.takenAt))} · {p.uploaderName}
             </span>
           </button>
@@ -421,11 +421,11 @@ function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
             href={downloadUrl(photo)}
             onClick={(e) => e.stopPropagation()}
             title="촬영한 화질 그대로 받습니다. 원본에는 보드판이 없습니다"
-            className="rounded bg-white px-2 py-1 font-semibold text-slate-900"
+            className="inline-flex min-h-11 items-center rounded bg-white px-3 font-semibold text-slate-900"
           >
             원본 받기
           </a>
-          <button type="button" onClick={onClose} className="rounded border border-white/40 px-2 py-1">
+          <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/40 px-3">
             닫기
           </button>
         </div>

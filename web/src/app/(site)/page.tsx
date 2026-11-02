@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PlanDemo } from "./plan-demo";
+import { BuildingDemo } from "./building-demo";
 
 // 소개 페이지 (C-01). 로그인한 사람은 src/proxy.ts 가 내 현장으로 보낸다
 export default function Home() {
@@ -12,7 +12,7 @@ export default function Home() {
               <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl sm:leading-[1.15]">
                 현장 사진이
                 <br />
-                도면의 그 방에 붙습니다
+                BIM 모델의 그 방에 붙습니다
               </h1>
               <p className="text-lg leading-relaxed text-slate-700">
                 QR을 찍고 사진을 올리면 위치와 작성자, 시간이 자동으로 들어갑니다. 사무실에서는 Revit이나 3D 모델에서 그
@@ -28,7 +28,7 @@ export default function Home() {
               </Link>
             </div>
           </div>
-          <PlanDemo />
+          <BuildingDemo />
         </div>
       </section>
 

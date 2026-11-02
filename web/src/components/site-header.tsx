@@ -50,7 +50,7 @@ async function UserMenu() {
       <Link href="/sites" className="text-white/80 hover:text-white">
         내 현장
       </Link>
-      <span className="hidden text-white/60 sm:inline">{user.name}</span>
+      <span className="hidden text-white/80 sm:inline">{user.name}</span>
       <LogoutButton />
     </nav>
   );

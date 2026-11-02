@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { authErrorText, buttonClass, inputClass } from "@/components/auth-card";
+import { authErrorText, buttonClass, Field, inputClass } from "@/components/auth-card";
 import { createClient } from "@/lib/supabase/client";
 import { safeNextPath } from "@/lib/next-path";
 
@@ -33,9 +33,13 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
-      <input name="email" type="email" required autoComplete="email" placeholder="이메일" defaultValue={params.get("email") ?? ""} className={inputClass} />
-      <input name="password" type="password" required autoComplete="current-password" placeholder="비밀번호" className={inputClass} />
+    <form onSubmit={onSubmit} className="flex flex-col gap-4">
+      <Field label="이메일">
+        <input name="email" type="email" required autoComplete="email" defaultValue={params.get("email") ?? ""} className={inputClass} />
+      </Field>
+      <Field label="비밀번호">
+        <input name="password" type="password" required autoComplete="current-password" className={inputClass} />
+      </Field>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "로그인 중…" : "로그인"}

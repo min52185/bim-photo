@@ -53,7 +53,7 @@ export function QrScanner({ onText, onClose }: { onText: (text: string) => void;
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       <div className="flex items-center justify-between p-3">
         <span className="font-semibold">QR 찍기</span>
-        <button type="button" onClick={onClose} className="rounded border border-white/40 px-3 py-1">
+        <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/40 px-3">
           닫기
         </button>
       </div>
@@ -63,12 +63,14 @@ export function QrScanner({ onText, onClose }: { onText: (text: string) => void;
         {error && <p className="absolute bottom-4 mx-4 rounded-lg bg-red-600/90 p-3 text-sm">{error}</p>}
       </div>
       <form onSubmit={onManual} className="flex gap-2 p-3">
-        <input
-          name="code"
-          placeholder="QR 아래 코드 8자 직접 입력"
-          autoCapitalize="characters"
-          className="flex-1 rounded-lg bg-white/10 px-3 py-3 font-mono uppercase text-white placeholder:text-white/50"
-        />
+        <label className="flex flex-1 flex-col gap-1 text-sm text-white/80">
+          QR 아래 코드 8자
+          <input
+            name="code"
+            autoCapitalize="characters"
+            className="rounded-lg bg-white/10 px-3 py-3 font-mono uppercase text-white"
+          />
+        </label>
         <button type="submit" className="rounded-lg bg-white px-4 font-semibold text-black">
           확인
         </button>

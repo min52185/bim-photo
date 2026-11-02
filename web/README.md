@@ -103,6 +103,8 @@ npm run dev
 | `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
 | `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |
 | `src/lib/photo-zip.ts` | 여러 장 받기 — 브라우저에서 원본을 받아 zip 하나로 (P-09) |
+| `src/app/(site)/building-demo.tsx` · `building-scene.ts` | 소개 화면의 3D 건물 (D-32). 장면은 Three.js로 코드에서 짓고, 소개 화면에서만 불러온다 |
+| `src/app/(site)/demo-site.ts` · `plan-demo.tsx` | 예시 건물의 공간 · 보드판 내용, 대체 화면인 평면도 |
 | `src/app/(site)/` | 위쪽 줄이 있는 일반 화면 묶음. 괄호 폴더라 주소에는 안 나타남 |
 | `src/app/photos/[site]/` | 사진 화면. Revit 패널에 들어가야 해서 `(site)` 밖에 두고, `embed=1`이 아닐 때만 위쪽 줄을 그림 |
 | `src/components/` | 위쪽 줄, 로그인 · 가입 상자, 아직 만들지 않은 화면 자리(`Planned`) |

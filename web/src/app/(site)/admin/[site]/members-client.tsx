@@ -38,9 +38,12 @@ export function InviteForm({ siteId, origin }: { siteId: string; origin: string 
 
   return (
     <div className="flex flex-col gap-3">
-      <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row">
-        <input name="email" type="email" required placeholder="조원 이메일" className={inputClass} />
-        <select name="role" defaultValue="member" className="rounded-lg border border-slate-300 px-2 py-3">
+      <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1.5">
+          <span className="text-sm font-semibold">조원 이메일</span>
+          <input name="email" type="email" required className={inputClass} />
+        </label>
+        <select name="role" defaultValue="member" aria-label="역할" className="rounded-lg border border-slate-300 px-2 py-3">
           <option value="member">작성자</option>
           <option value="admin">관리자</option>
         </select>

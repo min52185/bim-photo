@@ -13,6 +13,17 @@ export function AuthCard({ title, children, footer }: { title: string; children:
   );
 }
 
+/** 입력칸은 칸 이름을 늘 보여준다 — 안내 글자만 있으면 입력하는 순간 무슨 칸인지 사라진다 */
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-sm font-semibold">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-slate-500">{hint}</span>}
+    </label>
+  );
+}
+
 export const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft";
 
