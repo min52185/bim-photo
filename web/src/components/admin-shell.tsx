@@ -40,7 +40,7 @@ export async function AdminShell({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8">
       <div className="flex flex-col gap-3 print:hidden">
         <div>
           <p className="text-xs font-semibold text-slate-500">관리자 · {membership.site.code}</p>

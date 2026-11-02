@@ -21,6 +21,7 @@ export type PreparedSpaces = {
   noBuilding: string[];
   noNumberOrName: string[];
   duplicates: string[];
+  duplicateRooms: number; // 겹쳐서 뺀 Room 수. duplicates 는 번호마다 한 줄이라 다르다
   byBuilding: { code: string; count: number; withUnit: number }[];
   noType: number;
 };
@@ -80,6 +81,7 @@ export function prepareSpaces(input: unknown[], defaultBuilding = ""): PreparedS
     noBuilding,
     noNumberOrName,
     duplicates,
+    duplicateRooms: candidates.length - rows.length,
     byBuilding: [...buildings].map(([code, b]) => ({ code, ...b })).sort((a, b) => a.code.localeCompare(b.code)),
     noType: rows.filter((r) => !r.space_type).length,
   };

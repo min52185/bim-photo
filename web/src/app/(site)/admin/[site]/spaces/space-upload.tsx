@@ -105,7 +105,7 @@ export function SpacePreview({
       </div>
     );
 
-  const skipped = prepared.noArea.length + prepared.noBuilding.length + prepared.noNumberOrName.length + prepared.duplicates.length;
+  const skipped = prepared.noArea.length + prepared.noBuilding.length + prepared.noNumberOrName.length + prepared.duplicateRooms;
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-slate-200 p-5">
       <h2 className="font-semibold">{title}</h2>

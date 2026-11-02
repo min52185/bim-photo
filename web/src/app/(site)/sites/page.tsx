@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "내 현장" };
 // 로그인 뒤 첫 화면 — 내가 속한 현장과 역할. 보기 권한은 RLS가 막는다 (D-26)
 export default function SitesPage() {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">내 현장</h1>
         <Link href="/sites/new" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:opacity-90">

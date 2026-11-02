@@ -3,16 +3,18 @@ import type { ReactNode } from "react";
 /** 로그인 · 가입 화면의 가운데 상자 */
 export function AuthCard({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-12">
-      <h1 className="text-2xl font-bold">{title}</h1>
-      {children}
-      {footer && <div className="text-sm text-slate-600">{footer}</div>}
+    <div className="flex flex-1 flex-col justify-center bg-concrete px-4 py-12">
+      <div className="mx-auto flex w-full max-w-sm flex-col gap-6 border-t-4 border-brand bg-white p-6 sm:p-8">
+        <h1 className="text-2xl font-bold">{title}</h1>
+        {children}
+        {footer && <div className="text-sm text-slate-600">{footer}</div>}
+      </div>
     </div>
   );
 }
 
 export const inputClass =
-  "w-full rounded-lg border border-slate-300 px-3 py-3 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft";
 
 export const buttonClass =
   "w-full rounded-lg bg-brand px-4 py-3 font-semibold text-white hover:opacity-90 disabled:opacity-50";

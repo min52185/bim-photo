@@ -44,7 +44,7 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
   return (
     <>
       {!embed && <SiteHeader />}
-      <main className={`mx-auto flex w-full flex-1 flex-col gap-4 ${embed ? "p-3" : "max-w-5xl px-4 py-6"}`}>
+      <main className={`mx-auto flex w-full flex-1 flex-col gap-4 ${embed ? "p-3" : "max-w-6xl px-4 py-6"}`}>
         {screen.kind === "ok" ? (
           <>
             <Breadcrumb screen={screen} hrefFor={hrefFor} />
@@ -115,7 +115,7 @@ function NotFound({ screen }: { screen: Exclude<Screen, Ok> }) {
     screen.kind === "no-site"
       ? `등록되지 않았거나 볼 권한이 없는 현장입니다 (${screen.siteCode})`
       : screen.kind === "no-building"
-        ? `서버에 등록되지 않은 동입니다 (${screen.buildingCode}동). 관리자 웹에서 공간 등록을 다시 하세요`
+        ? `서버에 등록되지 않은 동입니다 (${screen.buildingCode}동). Revit 프로젝트 정보의 건물 이름이 등록한 동과 같은지 확인하세요`
         : `서버에 등록되지 않은 공간입니다 (${screen.buildingCode}동 ${screen.roomNumber}). 관리자 웹에서 공간 등록을 다시 하세요`;
   return (
     <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">

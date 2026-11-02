@@ -1,14 +1,59 @@
 @import "tailwindcss";
 
-/* 한글이 잘 보이는 시스템 글꼴 — 폰(현장 웹)에서 따로 내려받지 않음 */
+/*
+ * 디자인 재료는 현장에서 가져온다
+ *   보드판 초록(brand) — 사진에 합성되는 보드판과 같은 색 (src/lib/board.ts)
+ *   콘크리트 · 먹(slate) — 파란 기가 없는 회색. slate 를 여기서 바꿔 모든 화면에 함께 적용한다
+ *   안전 노랑(signal) — 고른 방처럼 지금 보고 있는 곳에만 쓴다
+ *   모서리는 작게 — 도면과 보드판처럼 반듯하게
+ */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui,
-    sans-serif;
-  --color-brand: #1d4ed8;
-  --color-brand-soft: #dbeafe;
+  --font-sans: var(--font-plex), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR",
+    system-ui, sans-serif;
+
+  --color-brand: #14532d;
+  --color-brand-soft: #dcebe1;
+  --color-signal: #f5b301;
+  --color-concrete: #eceeea;
+
+  --color-slate-50: #f6f7f4;
+  --color-slate-100: #eceeea;
+  --color-slate-200: #dcdfd9;
+  --color-slate-300: #c3c8c1;
+  --color-slate-400: #989f98;
+  --color-slate-500: #6a726b;
+  --color-slate-600: #505852;
+  --color-slate-700: #3b433e;
+  --color-slate-800: #29302c;
+  --color-slate-900: #18211e;
+
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
 }
 
 body {
   @apply bg-white text-slate-900 antialiased;
   word-break: keep-all;
+}
+
+::selection {
+  background: var(--color-signal);
+  color: var(--color-slate-900);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* 초록 바탕 위에서는 초록 테두리가 안 보인다 */
+.on-brand :focus-visible {
+  outline-color: var(--color-signal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

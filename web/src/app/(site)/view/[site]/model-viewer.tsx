@@ -9,7 +9,7 @@ import { countByRoom, photosUrl, roomKey, type PhotoStat, type ViewFilter } from
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
 
 const PHOTO_COLOR = [0.98, 0.45, 0.09]; // 사진 있는 공간 — 주황
-const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑 (--color-brand)
+const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑. 3D 안에서 주황과 가장 잘 구분된다
 
 type ModelRoom = { dbId: number; b: string; r: string; box: any };
 type Label = { key: string; x: number; y: number; n: number };
