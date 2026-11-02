@@ -8,7 +8,7 @@ import { PhotoBrowser } from "./photo-browser";
 
 export const metadata: Metadata = { title: "사진" };
 
-// 사진 화면 (P-01 ~ P-07). 주소 /photos/{현장 코드}?b={동}&r={Room 번호}&scope=space&embed=1 (데이터 형식 12장)
+// 사진 화면 (P-01 ~ P-09). 주소 /photos/{현장 코드}?b={동}&r={Room 번호}&scope=space&embed=1 (데이터 형식 12장)
 // Revit 패널과 3D 보기 옆 패널이 같이 띄운다 (D-24). embed=1 이면 위쪽 줄 없이 좁은 패널 모양 (P-07)
 export default function PhotosPage({ params, searchParams }: PageProps<"/photos/[site]">) {
   return (
@@ -61,7 +61,12 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
                 </Link>
               ))}
             </nav>
-            <PhotoBrowser photos={screen.photos} showSpace={screen.scope !== "space"} initial={initial} />
+            <PhotoBrowser
+              photos={screen.photos}
+              showSpace={screen.scope !== "space"}
+              initial={initial}
+              zipName={`${screen.site.code}_사진`}
+            />
             {screen.truncated && (
               <p className="text-xs text-slate-500">최근 300장만 보여줍니다. 범위를 좁혀 보세요.</p>
             )}

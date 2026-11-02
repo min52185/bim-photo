@@ -31,6 +31,8 @@ export type Photo = {
   uploaderName: string;
   thumbUrl: string;
   displayUrl: string;
+  originalUrl: string;
+  fileName: string; // 받았을 때 파일 이름 (P-08, P-09)
 };
 
 export type PhotoScreen =
@@ -52,6 +54,16 @@ export type PhotoScreen =
 const LIMIT = 300;
 
 const fileUrl = (path: string) => `${supabaseUrl}/storage/v1/object/public/photos/${path}`;
+
+const stamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" });
+
+/** 받은 파일 이름 — 현장_공간_촬영시각_분류_번호.jpg. 같은 분에 찍은 사진도 겹치지 않게 번호를 붙인다 */
+function downloadName(siteCode: string, p: { id: string; room_number: string; taken_at: string; category_key: string; original_path: string }) {
+  const when = stamp.format(new Date(p.taken_at)).replace(/[-:]/g, "").replace(" ", "-");
+  const extension = p.original_path.split(".").pop();
+  const name = [siteCode, p.room_number, when, p.category_key.replaceAll(",", "+"), p.id.slice(0, 6)].join("_");
+  return `${name.replace(/[\s/\\:*?"<>|]+/g, "-")}.${extension}`;
+}
 
 export async function loadPhotoScreen(
   siteCode: string,
@@ -102,7 +114,7 @@ export async function loadPhotoScreen(
   let photos = supabase
     .from("photo_list")
     .select(
-      "id, building_name, level, unit, room_number, space_name, space_type, category_key, work_type, note, status, taken_at, uploader_name, thumb_path, display_path",
+      "id, building_name, level, unit, room_number, space_name, space_type, category_key, work_type, note, status, taken_at, uploader_name, thumb_path, display_path, original_path",
     )
     .eq("site_code", site.code);
   if (scope !== "site" && building) photos = photos.eq("building_code", building.code);
@@ -137,6 +149,8 @@ export async function loadPhotoScreen(
       uploaderName: p.uploader_name,
       thumbUrl: fileUrl(p.thumb_path),
       displayUrl: fileUrl(p.display_path),
+      originalUrl: fileUrl(p.original_path),
+      fileName: downloadName(site.code, p),
     })),
   };
 }

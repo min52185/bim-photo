@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inTab, mixedWith, tabsOf, toTab, type Tab } from "@/lib/categories";
+import { MAX_BATCH, saveAs, zipOriginals } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
 
 /** 주소로 정하는 처음 값 (cat · status · work, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
@@ -19,18 +20,23 @@ const dateText = new Intl.DateTimeFormat("ko-KR", {
   hour12: false,
 });
 
+/** 한 장 받기 — 주소에 download 를 붙이면 저장소가 파일로 내려준다 */
+const downloadUrl = (p: Photo) => `${p.originalUrl}?download=${encodeURIComponent(p.fileName)}`;
+
 const uniq = (values: (string | null)[]) =>
   [...new Set(values.filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b, "ko"));
 
-/** 걸러 보기 (P-03) · 분류 탭 (P-04) · 사진 목록 (P-05) · 크게 보기 (P-06). 범위는 주소로 바꾼다 */
+/** 걸러 보기 (P-03) · 분류 탭 (P-04) · 사진 목록 (P-05) · 크게 보기 (P-06) · 여러 장 받기 (P-09). 범위는 주소로 바꾼다 */
 export function PhotoBrowser({
   photos,
   showSpace,
   initial = {},
+  zipName,
 }: {
   photos: Photo[];
   showSpace: boolean;
   initial?: Initial;
+  zipName: string;
 }) {
   const spaceTypes = useMemo(() => uniq(photos.map((p) => p.spaceType)), [photos]);
   const workTypes = useMemo(() => uniq(photos.map((p) => p.workType)), [photos]);
@@ -41,6 +47,8 @@ export function PhotoBrowser({
   const [status, setStatus] = useState(initial.status === "open" || initial.status === "resolved" ? initial.status : "");
   const [tab, setTab] = useState<Tab>(toTab(initial.cat));
   const [opened, setOpened] = useState<Photo | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   // 걸러 본 뒤에 탭을 센다 — 탭 숫자의 합은 항상 걸러 본 전체와 같다 (D-19)
   const filtered = photos.filter(
@@ -54,6 +62,19 @@ export function PhotoBrowser({
   const active: Tab = tabs.some((t) => t.tab === tab) ? tab : "전체";
   const shown = filtered.filter((p) => inTab(active, p.categoryKey));
   const mixed = filtered.filter((p) => mixedWith(active, p.categoryKey));
+
+  function toggle(p: Photo) {
+    setSelected((now) => {
+      const next = new Set(now);
+      if (!next.delete(p.id)) next.add(p.id);
+      return next;
+    });
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
 
   if (photos.length === 0) {
     return <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">이 범위에는 아직 사진이 없습니다</p>;
@@ -92,7 +113,31 @@ export function PhotoBrowser({
         ))}
       </div>
 
-      <Photos photos={shown} bySpace={showSpace} onOpen={setOpened} empty={`${active}만 있는 사진은 없습니다`} />
+      {selecting ? (
+        <SelectBar
+          chosen={photos.filter((p) => selected.has(p.id))}
+          shown={shown}
+          zipName={zipName}
+          onSelect={setSelected}
+          onClose={stopSelecting}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setSelecting(true)}
+          className="self-start rounded-lg border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50"
+        >
+          여러 장 받기
+        </button>
+      )}
+
+      <Photos
+        photos={shown}
+        bySpace={showSpace}
+        onOpen={selecting ? toggle : setOpened}
+        selected={selecting ? selected : undefined}
+        empty={`${active}만 있는 사진은 없습니다`}
+      />
 
       {mixed.length > 0 && (
         <details className="rounded-xl border border-slate-200 p-3">
@@ -100,12 +145,105 @@ export function PhotoBrowser({
             다른 분류와 함께 있는 {active} 사진 ({mixed.length})
           </summary>
           <div className="mt-3">
-            <Photos photos={mixed} bySpace={showSpace} onOpen={setOpened} empty="" />
+            <Photos
+              photos={mixed}
+              bySpace={showSpace}
+              onOpen={selecting ? toggle : setOpened}
+              selected={selecting ? selected : undefined}
+              empty=""
+            />
           </div>
         </details>
       )}
 
       {opened && <Viewer photo={opened} onClose={() => setOpened(null)} />}
+    </div>
+  );
+}
+
+/** 여러 장 받기 (P-09). 고른 사진의 원본을 zip 하나로 받는다. 한 장이면 그 파일 그대로 */
+function SelectBar({
+  chosen,
+  shown,
+  zipName,
+  onSelect,
+  onClose,
+}: {
+  chosen: Photo[];
+  shown: Photo[];
+  zipName: string;
+  onSelect: (ids: ReadonlySet<string>) => void;
+  onClose: () => void;
+}) {
+  const [done, setDone] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const abort = useRef<AbortController | null>(null);
+  const tooMany = chosen.length > MAX_BATCH;
+  const allShown = shown.length > 0 && shown.every((p) => chosen.some((c) => c.id === p.id));
+
+  useEffect(() => () => abort.current?.abort(), []);
+
+  async function download() {
+    setMessage("");
+    if (chosen.length === 1) {
+      window.location.assign(downloadUrl(chosen[0]));
+      return;
+    }
+    abort.current = new AbortController();
+    setDone(0);
+    try {
+      const { zip, failed } = await zipOriginals(
+        chosen.map((p) => ({ url: p.originalUrl, fileName: p.fileName })),
+        setDone,
+        abort.current.signal,
+      );
+      if (failed.length === chosen.length) {
+        setMessage("사진을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요");
+        return;
+      }
+      saveAs(zip, `${zipName}_${chosen.length - failed.length}장.zip`);
+      setMessage(failed.length > 0 ? `${failed.length}장은 받지 못해 빼고 묶었습니다` : "");
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setMessage(`받지 못했습니다: ${(e as Error).message}`);
+    } finally {
+      setDone(null);
+    }
+  }
+
+  const button = "rounded-lg border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-50";
+  return (
+    <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold tabular-nums">{chosen.length}장 선택</span>
+        <button
+          type="button"
+          disabled={done !== null}
+          onClick={() => onSelect(new Set(allShown ? [] : [...chosen, ...shown].map((p) => p.id)))}
+          className={button}
+        >
+          {allShown ? "모두 해제" : "이 탭 모두 선택"}
+        </button>
+        <button
+          type="button"
+          disabled={chosen.length === 0 || tooMany || done !== null}
+          onClick={download}
+          className="rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white disabled:opacity-50"
+        >
+          {done === null ? "원본 받기" : `준비 중 ${done} / ${chosen.length}`}
+        </button>
+        <button
+          type="button"
+          onClick={() => (done === null ? onClose() : abort.current?.abort())}
+          className={button}
+        >
+          취소
+        </button>
+      </div>
+      <p className={`text-xs ${tooMany || message ? "text-red-600" : "text-slate-500"}`}>
+        {tooMany
+          ? `한 번에 ${MAX_BATCH}장까지 받을 수 있습니다`
+          : message || "사진을 눌러 고르세요. 원본은 촬영한 화질 그대로이고 보드판이 없습니다"}
+      </p>
     </div>
   );
 }
@@ -154,14 +292,17 @@ function Photos({
   photos,
   bySpace,
   onOpen,
+  selected,
   empty,
 }: {
   photos: Photo[];
   bySpace: boolean;
   onOpen: (p: Photo) => void;
+  selected?: ReadonlySet<string>;
   empty: string;
 }) {
-  if (!bySpace || photos.length === 0) return <PhotoGrid photos={photos} showSpace={bySpace} onOpen={onOpen} empty={empty} />;
+  if (!bySpace || photos.length === 0)
+    return <PhotoGrid photos={photos} showSpace={bySpace} onOpen={onOpen} selected={selected} empty={empty} />;
 
   const groups = new Map<string, Photo[]>();
   for (const p of photos) {
@@ -182,7 +323,7 @@ function Photos({
               {spaceLabel(first)}
               <span className="font-normal text-slate-500">{list.length}장</span>
             </h3>
-            <PhotoGrid photos={list} showSpace={false} onOpen={onOpen} empty="" />
+            <PhotoGrid photos={list} showSpace={false} onOpen={onOpen} selected={selected} empty="" />
           </section>
         );
       })}
@@ -190,16 +331,18 @@ function Photos({
   );
 }
 
-/** 최신순 썸네일 (P-05). 좁은 패널(약 350px)에서는 두 줄 (P-07) */
+/** 최신순 썸네일 (P-05). 좁은 패널(약 350px)에서는 두 줄 (P-07). selected 를 주면 누를 때 고르기 (P-09) */
 function PhotoGrid({
   photos,
   showSpace,
   onOpen,
+  selected,
   empty,
 }: {
   photos: Photo[];
   showSpace: boolean;
   onOpen: (p: Photo) => void;
+  selected?: ReadonlySet<string>;
   empty: string;
 }) {
   if (photos.length === 0) return empty ? <p className="text-sm text-slate-500">{empty}</p> : null;
@@ -207,9 +350,28 @@ function PhotoGrid({
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {photos.map((p) => (
         <li key={p.id}>
-          <button type="button" onClick={() => onOpen(p)} className="flex w-full flex-col gap-1.5 text-left">
-            <span className="relative block aspect-square overflow-hidden rounded-lg bg-slate-100">
+          <button
+            type="button"
+            onClick={() => onOpen(p)}
+            aria-pressed={selected ? selected.has(p.id) : undefined}
+            className="flex w-full flex-col gap-1.5 text-left"
+          >
+            <span
+              className={`relative block aspect-square overflow-hidden rounded-lg bg-slate-100 ${
+                selected?.has(p.id) ? "ring-4 ring-brand" : ""
+              }`}
+            >
               <Image src={p.thumbUrl} alt={`${p.workType} ${p.note ?? ""}`} fill unoptimized sizes="200px" className="object-cover" />
+              {selected && (
+                <span
+                  aria-hidden
+                  className={`absolute left-1 top-1 flex h-6 w-6 items-center justify-center rounded border-2 text-sm font-bold ${
+                    selected.has(p.id) ? "border-brand bg-brand text-white" : "border-white bg-black/30 text-transparent"
+                  }`}
+                >
+                  ✓
+                </span>
+              )}
               {p.status === "resolved" && (
                 <span className="absolute right-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] text-white">조치 완료</span>
               )}
@@ -234,7 +396,7 @@ function PhotoGrid({
   );
 }
 
-/** 크게 보기 (P-06). 표시용 사진(긴 변 1920px, 보드판 합성) */
+/** 크게 보기 (P-06) · 원본 받기 (P-08). 화면은 표시용 사진(긴 변 1920px, 보드판 합성), 받는 것은 촬영한 그대로의 원본 */
 function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -254,9 +416,19 @@ function Viewer({ photo, onClose }: { photo: Photo; onClose: () => void }) {
           </span>
           {photo.note && <span>{photo.note}</span>}
         </div>
-        <button type="button" onClick={onClose} className="rounded border border-white/40 px-2 py-1">
-          닫기
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <a
+            href={downloadUrl(photo)}
+            onClick={(e) => e.stopPropagation()}
+            title="촬영한 화질 그대로 받습니다. 원본에는 보드판이 없습니다"
+            className="rounded bg-white px-2 py-1 font-semibold text-slate-900"
+          >
+            원본 받기
+          </a>
+          <button type="button" onClick={onClose} className="rounded border border-white/40 px-2 py-1">
+            닫기
+          </button>
+        </div>
       </div>
       <div className="relative mt-3 flex-1">
         <Image src={photo.displayUrl} alt={photo.note ?? photo.workType} fill unoptimized sizes="100vw" className="object-contain" />
