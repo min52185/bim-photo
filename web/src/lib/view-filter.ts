@@ -28,6 +28,9 @@ export function countByRoom(photos: PhotoStat[], f: ViewFilter) {
 export const urgentRooms = (photos: PhotoStat[], f: ViewFilter) =>
   new Set(photos.filter((p) => p.u && p.s === "open" && matches(p, f)).map((p) => roomKey(p.b, p.r)));
 
+/** 옆 패널의 사진 화면이 크게 보기를 열고 닫을 때 3D 보기에 보내는 알림. 열리면 패널을 넓힌다 (D-43) */
+export const VIEWER_MESSAGE = "bimphoto:viewer";
+
 /** 옆 패널 사진 화면 주소 (데이터 형식 12장). 고른 조건을 처음 값으로 넘긴다.
  *  조치 전은 3D의 기본값이라 넘기지 않는다 — 방을 누르면 조치 완료 사진도 함께 보인다 (D-42) */
 export function photosUrl(siteCode: string, building: string, room: string, f: ViewFilter) {

@@ -2,11 +2,12 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
 import { inTab, tabsOf, toTab, type Category, type Tab } from "@/lib/categories";
 import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type FileKind } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
 import { createClient } from "@/lib/supabase/client";
+import { VIEWER_MESSAGE } from "@/lib/view-filter";
 import { PhotoActions, type Me } from "./photo-actions";
 
 /** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
@@ -35,6 +36,7 @@ export function PhotoBrowser({
   categories,
   me,
   siteName,
+  embedded = false,
 }: {
   photos: Photo[];
   showSpace: boolean;
@@ -43,6 +45,7 @@ export function PhotoBrowser({
   categories: readonly Category[];
   me: Me;
   siteName: string;
+  embedded?: boolean; // Revit 패널 · 3D 보기 옆 패널 안 (embed=1)
 }) {
   const spaceTypes = useMemo(() => uniq(photos.map((p) => p.spaceType)), [photos]);
   const workTypes = useMemo(() => uniq(photos.map((p) => p.workType)), [photos]);
@@ -147,7 +150,9 @@ export function PhotoBrowser({
         empty={tab === "전체" ? "조건에 맞는 사진이 없습니다" : `조건에 맞는 ${tab} 사진이 없습니다`}
       />
 
-      {opened && <Viewer photo={opened} me={me} siteName={siteName} onClose={() => setOpenedId("")} />}
+      {opened && (
+        <Viewer photo={opened} me={me} siteName={siteName} embedded={embedded} onClose={() => setOpenedId("")} />
+      )}
     </div>
   );
 }
@@ -434,13 +439,54 @@ function PhotoGrid({
   );
 }
 
-/** 크게 보기 (P-06) · 받기 (P-08, P-13) · 고치기 (P-10, P-11). 화면은 표시용 사진(긴 변 1920px, 보드판 합성) */
-function Viewer({ photo, me, siteName, onClose }: { photo: Photo; me: Me; siteName: string; onClose: () => void }) {
+const noSubscribe = () => () => {};
+const subscribeFullscreen = (cb: () => void) => {
+  document.addEventListener("fullscreenchange", cb);
+  return () => document.removeEventListener("fullscreenchange", cb);
+};
+
+/**
+ * 크게 보기 (P-06) · 받기 (P-08, P-13) · 고치기 (P-10, P-11). 화면은 표시용 사진(긴 변 1920px, 보드판 합성).
+ * 패널 안에서는 3D 보기에 알려 패널을 넓히고, 전체 화면 · 새 창으로 더 크게 본다 (D-43)
+ */
+function Viewer({
+  photo,
+  me,
+  siteName,
+  embedded,
+  onClose,
+}: {
+  photo: Photo;
+  me: Me;
+  siteName: string;
+  embedded: boolean;
+  onClose: () => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  // 아이폰 사파리는 사진에 전체 화면을 지원하지 않아 버튼을 감춘다
+  const canFullscreen = useSyncExternalStore(noSubscribe, () => document.fullscreenEnabled, () => false);
+  const fullscreen = useSyncExternalStore(subscribeFullscreen, () => document.fullscreenElement !== null, () => false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // 3D 보기의 옆 패널 안이면 패널을 넓혀 달라고 알린다. Revit 패널은 부모 화면이 없어 아무 일도 없다
+  useEffect(() => {
+    if (window.parent === window) return;
+    window.parent.postMessage({ type: VIEWER_MESSAGE, open: true }, window.location.origin);
+    return () => window.parent.postMessage({ type: VIEWER_MESSAGE, open: false }, window.location.origin);
+  }, []);
+
+  // 같은 사진 화면을 패널 모양 없이 새 창으로. 다른 모니터로 옮기거나 최대화해서 본다
+  function openWindow() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("embed");
+    url.searchParams.set("photo", photo.id);
+    window.open(url, "_blank", "noopener");
+  }
 
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col bg-black/90 p-3" onClick={onClose}>
@@ -454,6 +500,7 @@ function Viewer({ photo, me, siteName, onClose }: { photo: Photo; me: Me; siteNa
             {photo.buildingName} {spaceLabel(photo)} · {dateText.format(new Date(photo.takenAt))} · {photo.uploaderName}
           </span>
           {photo.note && <span>{photo.note}</span>}
+          <span className="text-xs text-white/60">사진을 누르면 2배로 커지고, 커진 채 끌면 옮겨 봅니다</span>
         </div>
         <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded border border-white/40 px-3">
           닫기
@@ -474,10 +521,82 @@ function Viewer({ photo, me, siteName, onClose }: { photo: Photo; me: Me; siteNa
         >
           보드판 사진 받기
         </a>
+        {canFullscreen && (
+          <button type="button" onClick={() => stage.current?.requestFullscreen()} className="min-h-11 rounded border border-white/40 px-3">
+            전체 화면
+          </button>
+        )}
+        {embedded && (
+          <button type="button" onClick={openWindow} className="min-h-11 rounded border border-white/40 px-3">
+            새 창으로 보기
+          </button>
+        )}
         <PhotoActions photo={photo} me={me} siteName={siteName} />
       </div>
-      <div className="relative mt-3 min-h-0 flex-1">
-        <Image src={photo.displayUrl} alt={photo.note ?? photo.workType} fill unoptimized sizes="100vw" className="object-contain" />
+      <div ref={stage} className="relative mt-3 min-h-0 flex-1 bg-black [&:fullscreen]:mt-0">
+        <ZoomImage key={photo.id} src={photo.displayUrl} alt={photo.note ?? photo.workType} />
+        {fullscreen && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              document.exitFullscreen();
+            }}
+            className="absolute right-3 top-3 min-h-11 rounded bg-black/60 px-3 text-sm text-white"
+          >
+            전체 화면 끝내기
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const clamp = (v: number) => Math.min(100, Math.max(0, v));
+
+/** 크게 본 사진. 누르면 누른 자리를 2배로, 커진 채 끌면 옮겨 본다. 다시 누르면 원래대로 (P-06) */
+function ZoomImage({ src, alt }: { src: string; alt: string }) {
+  const [focus, setFocus] = useState<{ x: number; y: number } | null>(null); // 확대 중심 (%)
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+
+  function onPointerUp(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.moved) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setFocus(focus ? null : { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 });
+  }
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || !focus) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    // 2배로 그린 사진은 확대 중심을 반대로 옮겨야 손가락을 따라온다
+    setFocus({ x: clamp(focus.x - (dx / r.width) * 100), y: clamp(focus.y - (dy / r.height) * 100) });
+  }
+
+  return (
+    <div
+      className={`absolute inset-0 overflow-hidden ${focus ? "cursor-grab touch-none" : "cursor-zoom-in"}`}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        drag.current = { x: e.clientX, y: e.clientY, moved: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => (drag.current = null)}
+    >
+      <div
+        className="absolute inset-0"
+        style={focus ? { transform: "scale(2)", transformOrigin: `${focus.x}% ${focus.y}%` } : undefined}
+      >
+        <Image src={src} alt={alt} fill unoptimized sizes="100vw" draggable={false} className="select-none object-contain" />
       </div>
     </div>
   );

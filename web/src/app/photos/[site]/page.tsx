@@ -81,6 +81,7 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
               categories={categoriesFor(screen.role)}
               me={{ id: user.id, name: user.name, role: screen.role }}
               siteName={screen.site.name}
+              embedded={embed}
             />
             {screen.truncated && (
               <p className="text-xs text-slate-500">최근 300장만 보여줍니다. 찾기로 범위나 기간을 좁혀 보세요.</p>

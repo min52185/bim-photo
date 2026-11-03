@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
 import { byLevel, GROUP_WIDTH, groupBadges, type Badge, type BadgeGroup } from "@/lib/badge-groups";
 import type { Category } from "@/lib/categories";
-import { countByRoom, photosUrl, roomKey, urgentRooms, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
+import { countByRoom, photosUrl, roomKey, urgentRooms, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
@@ -359,7 +359,7 @@ export function ModelViewer({
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
         <div className="relative min-h-[55vh] flex-1 md:min-h-0">
           <div ref={box} className="absolute inset-0" />
 
@@ -444,26 +444,16 @@ export function ModelViewer({
           )}
         </div>
 
-        {/* 옆 패널 — 사진 화면 (V-03, P-01 ~ P-07). Revit 패널과 같은 화면 (D-24) */}
-        <aside className="flex min-h-[50vh] w-full flex-col border-t border-slate-200 md:min-h-0 md:w-[380px] md:border-l md:border-t-0">
-          {picked ? (
-            <>
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-500">
-                <span className="truncate">
-                  {pickedInfo ? `${picked.b}동 ${pickedInfo.unit ? `${pickedInfo.unit}호 ` : ""}${pickedInfo.name}` : `${picked.b}동 ${picked.r}`}
-                </span>
-                <button type="button" onClick={() => setPicked(null)} className="shrink-0 underline">
-                  목록으로
-                </button>
-              </div>
-              <iframe
-                key={photosUrl(siteCode, picked.b, picked.r, filter)}
-                src={photosUrl(siteCode, picked.b, picked.r, filter)}
-                title="사진 화면"
-                className="min-h-0 w-full flex-1"
-              />
-            </>
-          ) : (
+        {/* 옆 패널 — 사진 화면 (V-03, P-01 ~ P-07). Revit 패널과 같은 화면 (D-24). 주소가 바뀌면 새 패널이라 넓힘도 풀린다 */}
+        {picked ? (
+          <PhotoPanel
+            key={photosUrl(siteCode, picked.b, picked.r, filter)}
+            url={photosUrl(siteCode, picked.b, picked.r, filter)}
+            title={pickedInfo ? `${picked.b}동 ${pickedInfo.unit ? `${pickedInfo.unit}호 ` : ""}${pickedInfo.name}` : `${picked.b}동 ${picked.r}`}
+            onBack={() => setPicked(null)}
+          />
+        ) : (
+          <aside className={PANEL}>
             <div className="flex flex-col gap-3 overflow-y-auto p-4 text-sm">
               <p className="text-slate-600">층을 고르고 방을 누르면 여기에 그 방의 사진이 열립니다.</p>
               <h2 className="font-semibold">
@@ -488,10 +478,39 @@ export function ModelViewer({
                 </ul>
               )}
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
     </div>
+  );
+}
+
+const PANEL = "flex min-h-[50vh] w-full flex-col border-t border-slate-200 md:min-h-0 md:w-[380px] md:border-l md:border-t-0";
+
+/** 사진 화면을 띄운 옆 패널. 그 안에서 사진을 크게 보면 3D 화면 전체를 덮도록 넓힌다 (D-43) */
+function PhotoPanel({ url, title, onBack }: { url: string; title: string; onBack: () => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [wide, setWide] = useState(false);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.data?.type !== VIEWER_MESSAGE) return;
+      setWide(Boolean(e.data.open));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  return (
+    <aside className={wide ? "absolute inset-0 z-30 flex flex-col bg-white" : PANEL}>
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-500">
+        <span className="truncate">{title}</span>
+        <button type="button" onClick={onBack} className="shrink-0 underline">
+          목록으로
+        </button>
+      </div>
+      <iframe ref={frame} src={url} title="사진 화면" allow="fullscreen" className="min-h-0 w-full flex-1" />
+    </aside>
   );
 }
 
