@@ -65,6 +65,7 @@ export function ModelViewer({
   const [labels, setLabels] = useState<BadgeGroup[]>([]);
   const labelsRef = useRef<BadgeGroup[]>([]); // 누른 곳에서 가까운 숫자를 찾을 때 쓴다
   const [floorMenu, setFloorMenu] = useState<FloorMenu | null>(null);
+  const [hovered, setHovered] = useState(""); // 마우스가 올라간 숫자
 
   const roomInfo = useMemo(() => new Map(rooms.map((r) => [roomKey(r.b, r.r), r])), [rooms]);
   // 공간이 등록된 층만, 건물처럼 위층을 위에 둔다. 등록된 층 이름과 하나도 맞지 않으면 전부 보여준다
@@ -233,6 +234,40 @@ export function ModelViewer({
     };
   }, [modelRooms, counts, urgent, done, roomInfo, onFloor]);
 
+  // ---------- 숫자 위에 마우스 — 누를 수 있다는 표시 (PC) ----------
+  // 숫자는 화면 돌리기를 막지 않도록 그림처럼 얹혀 있어, 마우스 위치로 가까운 숫자를 찾는다.
+  // 뷰어가 캔버스에 직접 회전 커서를 지정하므로, 숫자 위에서만 손가락으로 바꾸고 벗어나면 되돌린다
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let viewerCursor: string | null = null;
+    const restore = () => {
+      const canvas = viewerRef.current?.canvas;
+      if (canvas && viewerCursor !== null && canvas.style.cursor === "pointer") canvas.style.cursor = viewerCursor;
+      viewerCursor = null;
+    };
+    const onMove = (e: MouseEvent) => {
+      const rect = el.getBoundingClientRect();
+      const badge = badgeAt(labelsRef.current, e.clientX - rect.left, e.clientY - rect.top);
+      const canvas = viewerRef.current?.canvas;
+      if (badge && canvas && canvas.style.cursor !== "pointer") {
+        viewerCursor = canvas.style.cursor;
+        canvas.style.cursor = "pointer";
+      } else if (!badge) restore();
+      setHovered(badge?.key ?? "");
+    };
+    const onLeave = () => {
+      restore();
+      setHovered("");
+    };
+    el.addEventListener("mousemove", onMove);
+    el.addEventListener("mouseleave", onLeave);
+    return () => {
+      el.removeEventListener("mousemove", onMove);
+      el.removeEventListener("mouseleave", onLeave);
+    };
+  }, []);
+
   // ---------- 방 누르기 (V-03) — 숨긴 방은 누른 지점이 들어 있는 방(가장 작은 것)으로 찾는다 ----------
   useEffect(() => {
     const el = box.current;
@@ -251,9 +286,7 @@ export function ModelViewer({
       };
       setFloorMenu(null);
       // 숫자는 화면에 얹혀 있어 직접 누르지 못한다. 누른 곳에서 가장 가까운 숫자나 묶음을 찾는다
-      const badge = labelsRef.current
-        .filter((l) => Math.abs(l.y - y) <= BADGE_REACH && Math.abs(l.x - x) <= (l.rooms.length > 1 ? GROUP_WIDTH / 2 + 8 : BADGE_REACH))
-        .sort((a, c) => Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y))[0];
+      const badge = badgeAt(labelsRef.current, x, y);
       if (badge?.rooms.length === 1) {
         const [b, r] = badge.key.split("\u0000");
         pick(b, r);
@@ -412,9 +445,11 @@ export function ModelViewer({
               <span
                 key={l.key}
                 style={{ left: l.x, top: l.y }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold shadow ${
+                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold shadow transition-transform ${
                   l.rooms.length > 1 ? "rounded border border-white py-0.5" : "rounded-full"
-                } ${l.urgent ? "bg-red-600 text-white" : l.done ? "bg-emerald-600 text-white" : "bg-yellow-400 text-slate-900"}`}
+                } ${l.urgent ? "bg-red-600 text-white" : l.done ? "bg-emerald-600 text-white" : "bg-yellow-400 text-slate-900"} ${
+                  l.key === hovered ? "z-10 scale-125 ring-2 ring-white" : ""
+                }`}
               >
                 {l.rooms.length > 1 ? `${l.rooms.length}곳 · ${l.n}장` : l.n}
               </span>
@@ -525,6 +560,13 @@ function PhotoPanel({ url, title, onBack }: { url: string; title: string; onBack
       <iframe ref={frame} src={url} title="사진 화면" allow="fullscreen" className="min-h-0 w-full flex-1" />
     </aside>
   );
+}
+
+/** 그 자리를 누르면 고를 숫자나 묶음. 손가락 크기 안에서 가장 가까운 것. 묶음은 글자가 있어 옆으로 넓다 */
+function badgeAt(labels: BadgeGroup[], x: number, y: number) {
+  return labels
+    .filter((l) => Math.abs(l.y - y) <= BADGE_REACH && Math.abs(l.x - x) <= (l.rooms.length > 1 ? GROUP_WIDTH / 2 + 8 : BADGE_REACH))
+    .sort((a, c) => Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y))[0];
 }
 
 /** 폰에서는 도구 막대가 모델을 가린다. 측정 · 속성 같은 PC 작업 버튼을 숨기고 전체화면만 남긴다 */
