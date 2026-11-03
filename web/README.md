@@ -102,6 +102,7 @@ npm run dev
 | `src/lib/aps-viewer.ts` | 브라우저의 Autodesk 뷰어 — 3D 보기와 공간 자동 등록이 같이 씀. 모델의 Room을 공간 목록 모양으로 읽기 (층 이름 · 면적 ㎡ · 고유 ID) |
 | `src/lib/models.ts` | 3D 모델 기록 모양 · 올리기 전 검사(.rvt, 공유X, 2GB) · 하루 한도 안내 |
 | `src/app/(site)/admin/[site]/model/` | 3D 모델 올리기 화면 — 조각마다 서명 주소로 직접 PUT(진행률) → 변환 → 10초마다 상태 |
+| `src/lib/badge-groups.ts` | 3D 보기의 가까운 숫자 묶기 (D-42) |
 | `src/lib/view-filter.ts` | 3D 보기의 볼 사진 고르기 · 색칠 셈법 (사진 화면의 탭과 같음, D-33) · 옆 패널 주소 |
 | `src/app/(site)/view/[site]/model-viewer.tsx` | 3D 보기 화면 — Autodesk 뷰어(CDN `viewers/7.*`)를 불러와 층 · 방 · 색칠 · 옆 패널을 붙임 |
 | `src/lib/photos.ts` | 사진 화면 데이터 — 현장 · 동 · 공간 찾기, 범위별 `photo_list` 읽기 |

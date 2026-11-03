@@ -2,8 +2,8 @@
 
 import { inTab, type Category } from "@/lib/categories";
 
-/** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 상태, 공종)만 */
-export type PhotoStat = { b: string; r: string; c: string; s: "open" | "resolved"; w: string };
+/** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 상태, 공종, 긴급)만 */
+export type PhotoStat = { b: string; r: string; c: string; s: "open" | "resolved"; w: string; u: boolean };
 
 export type ViewFilter = {
   cat: "" | Category; // "" = 전체
@@ -24,11 +24,16 @@ export function countByRoom(photos: PhotoStat[], f: ViewFilter) {
   return counts;
 }
 
-/** 옆 패널 사진 화면 주소 (데이터 형식 12장). 고른 조건을 처음 값으로 넘긴다 */
+/** 조치 전 긴급 사진이 있는 방. 숫자와 묶음을 빨갛게 표시한다 (D-42) */
+export const urgentRooms = (photos: PhotoStat[], f: ViewFilter) =>
+  new Set(photos.filter((p) => p.u && p.s === "open" && matches(p, f)).map((p) => roomKey(p.b, p.r)));
+
+/** 옆 패널 사진 화면 주소 (데이터 형식 12장). 고른 조건을 처음 값으로 넘긴다.
+ *  조치 전은 3D의 기본값이라 넘기지 않는다 — 방을 누르면 조치 완료 사진도 함께 보인다 (D-42) */
 export function photosUrl(siteCode: string, building: string, room: string, f: ViewFilter) {
   const q = new URLSearchParams({ b: building, r: room });
   if (f.cat) q.set("cat", f.cat);
-  if (f.status) q.set("status", f.status);
+  if (f.status === "resolved") q.set("status", f.status);
   if (f.work) q.set("work", f.work);
   q.set("embed", "1");
   return `/photos/${encodeURIComponent(siteCode)}?${q}`;

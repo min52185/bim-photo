@@ -6,7 +6,7 @@
 //   2. Authentication 에 테스트 계정 3개를 만들고, 비밀번호를 .env.local 에 적기
 //
 // 테스트는 TEST 현장에서만 합니다. 실제 시연 현장(SNOWDON)에는 아무것도 쓰지 않습니다.
-// 실행할 때마다 TEST 현장에 테스트 사진 5장이 쌓입니다(1장은 취소 상태). 사진은 지울 수 없게 설계했기 때문입니다.
+// 실행할 때마다 TEST 현장에 테스트 사진 6장이 쌓입니다(1장은 취소 상태). 사진은 지울 수 없게 설계했기 때문입니다.
 // 현장 만들기 · 모델 올리기의 성공 경우는 한도(현장 3개, 하루 3번)를 쓰므로 여기서는 하지 않고,
 // 내 컴퓨터 PostgreSQL 검증에서 확인합니다. 초대는 TEST 현장에 받지 않은 초대 1개만 남깁니다.
 
@@ -588,14 +588,23 @@ await check("다른 현장 사람은 고치지 못함", async () => {
   return `HTTP ${r.status}`;
 });
 
-await check("조치 완료는 관리자만 (A-05)", async () => {
-  const blocked = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.worker);
-  expect(!blocked.ok, "작성자가 바꿨습니다!");
-  const r = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.admin);
+await check("조치 완료는 감리를 뺀 구성원 모두 (P-15, D-42)", async () => {
+  const blocked = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.outsider);
+  expect(!blocked.ok, "다른 현장 사람이 바꿨습니다!");
+  const r = await rpc("set_photo_status", { p_photo_id: s.id3, p_status: "resolved" }, s.worker);
   expect(r.ok, why(r));
   const p = await readPhoto(s.id3);
-  expect(p.status === "resolved" && p.resolved_by === s.admin.id, JSON.stringify(p));
+  expect(p.status === "resolved" && p.resolved_by === s.worker.id, JSON.stringify(p));
   return "resolved";
+});
+
+await check("여러 장 한 번에 조치 완료 (P-15)", async () => {
+  const id = await addPhoto({ is_safety: true, note: "연결 테스트 — 여러 장 조치 완료 (가상)" });
+  const r = await rpc("set_photos_status", { p_photo_ids: [id, s.id3], p_status: "resolved" }, s.worker);
+  expect(r.ok && r.json === 2, why(r));
+  const p = await readPhoto(id);
+  expect(p.status === "resolved", JSON.stringify(p));
+  return "2장";
 });
 
 await check("취소하면 목록에서 빠지고 기록은 남음 (P-11)", async () => {
@@ -649,6 +658,6 @@ console.log(`\n결과: ${passed} / ${results.length} 통과`);
 if (passed === results.length) {
   console.log("서버 완료 기준 충족 — 구성원만 올리고 보며, 비구성원 · 다른 현장 · 분류 없음 · 수정 · 삭제는 막힙니다.");
 }
-console.log("\n테스트 사진 5장이 TEST 현장(테스트동 101호 욕실1)에 남았습니다(1장은 취소 상태). 시연 현장 SNOWDON에는 영향이 없습니다.");
+console.log("\n테스트 사진 6장이 TEST 현장(테스트동 101호 욕실1)에 남았습니다(1장은 취소 상태). 시연 현장 SNOWDON에는 영향이 없습니다.");
 console.log(`TEST 현장에 받지 않은 초대(${INVITEE}) 1개가 있습니다. 다시 실행해도 늘지 않습니다.`);
 process.exitCode = passed === results.length ? 0 : 1;

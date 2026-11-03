@@ -22,7 +22,7 @@ export default function ViewPage({ params }: PageProps<"/view/[site]">) {
   );
 }
 
-type PhotoRow = { building_code: string; room_number: string; category_key: string; status: PhotoStat["s"]; work_type: string };
+type PhotoRow = { building_code: string; room_number: string; category_key: string; status: PhotoStat["s"]; work_type: string; is_urgent: boolean };
 type SpaceRow = { building_id: string; room_number: string; name: string; level: string | null; unit: string | null };
 
 async function ViewScreen({ siteCode }: { siteCode: string }) {
@@ -50,11 +50,11 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
     );
   }
 
-  // 색칠용: 현장 사진의 (동, Room 번호, 분류, 상태, 공종) — 보기는 구성원만 (RLS)
+  // 색칠용: 현장 사진의 (동, Room 번호, 분류, 상태, 공종, 긴급) — 보기는 구성원만 (RLS)
   const photos = await readAll<PhotoRow>((from, to) =>
     supabase
       .from("photo_list")
-      .select("building_code, room_number, category_key, status, work_type")
+      .select("building_code, room_number, category_key, status, work_type, is_urgent")
       .eq("site_code", site.code)
       .order("id")
       .range(from, to),
@@ -65,6 +65,7 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
     c: p.category_key,
     s: p.status,
     w: p.work_type,
+    u: p.is_urgent,
   }));
 
   // 서버에 등록된 공간 — 이름 · 층 (층을 고르면 그 층 공간만 목록 · 숫자 표시)

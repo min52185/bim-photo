@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { inTab, tabsOf, toTab, type Category, type Tab } from "@/lib/categories";
 import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type FileKind } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
+import { createClient } from "@/lib/supabase/client";
 import { PhotoActions, type Me } from "./photo-actions";
 
 /** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
@@ -123,6 +125,7 @@ export function PhotoBrowser({
           chosen={photos.filter((p) => selected.has(p.id))}
           shown={shown}
           zipName={zipName}
+          canResolve={me.role !== "supervisor"}
           onSelect={setSelected}
           onClose={stopSelecting}
         />
@@ -132,7 +135,7 @@ export function PhotoBrowser({
           onClick={() => setSelecting(true)}
           className="min-h-11 self-start rounded-lg border border-slate-300 px-3 text-sm hover:bg-slate-50"
         >
-          여러 장 받기
+          여러 장 고르기
         </button>
       )}
 
@@ -149,25 +152,30 @@ export function PhotoBrowser({
   );
 }
 
-/** 여러 장 받기 (P-09, P-13). 고른 사진을 원본이나 보드판 사진으로 zip 하나에 묶어 받는다. 한 장이면 그 파일 그대로 */
+/** 여러 장 받기 (P-09, P-13) · 조치 완료 (P-15). 고른 사진을 zip 하나에 묶어 받거나 한 번에 조치 완료한다. 한 장이면 그 파일 그대로 */
 function SelectBar({
   chosen,
   shown,
   zipName,
+  canResolve,
   onSelect,
   onClose,
 }: {
   chosen: Photo[];
   shown: Photo[];
   zipName: string;
+  canResolve: boolean;
   onSelect: (ids: ReadonlySet<string>) => void;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [done, setDone] = useState<number | null>(null);
+  const [resolving, setResolving] = useState(false);
   const [message, setMessage] = useState("");
   const abort = useRef<AbortController | null>(null);
   const tooMany = chosen.length > MAX_BATCH;
   const allShown = shown.length > 0 && shown.every((p) => chosen.some((c) => c.id === p.id));
+  const open = chosen.filter((p) => p.status === "open");
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -200,6 +208,22 @@ function SelectBar({
 
   const onDownload = (e: MouseEvent<HTMLButtonElement>) => download(e.currentTarget.dataset.kind as FileKind);
 
+  async function resolve() {
+    setResolving(true);
+    setMessage("");
+    const { error } = await createClient().rpc("set_photos_status", {
+      p_photo_ids: open.map((p) => p.id),
+      p_status: "resolved",
+    });
+    setResolving(false);
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+    router.refresh();
+    onClose();
+  }
+
   const button = "min-h-11 rounded-lg border border-slate-300 px-2.5 hover:bg-slate-50 disabled:opacity-50";
   return (
     <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-sm">
@@ -231,6 +255,16 @@ function SelectBar({
             준비 중 {done} / {chosen.length}
           </span>
         )}
+        {canResolve && (
+          <button
+            type="button"
+            disabled={open.length === 0 || tooMany || resolving || done !== null}
+            onClick={resolve}
+            className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-50"
+          >
+            {resolving ? "처리 중…" : `조치 완료 ${open.length}장`}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => (done === null ? onClose() : abort.current?.abort())}
@@ -241,7 +275,7 @@ function SelectBar({
       </div>
       <p className={`text-xs ${tooMany || message ? "text-red-600" : "text-slate-500"}`}>
         {tooMany
-          ? `한 번에 ${MAX_BATCH}장까지 받을 수 있습니다`
+          ? `한 번에 ${MAX_BATCH}장까지 고를 수 있습니다`
           : message || "사진을 눌러 고르세요. 원본은 촬영 화질 그대로이고 보드판이 없습니다. 보드판 사진은 보고서용입니다"}
       </p>
     </div>

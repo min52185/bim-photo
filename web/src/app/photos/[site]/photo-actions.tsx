@@ -23,7 +23,7 @@ const dateText = new Intl.DateTimeFormat("ko-KR", {
 const button = "min-h-11 rounded border border-white/40 px-3 disabled:opacity-50";
 
 /**
- * 크게 보기의 동작 — 고치기 (P-10) · 취소 (P-11) · 조치 완료 (A-05) · 이력 · 긴급 확인 (P-14).
+ * 크게 보기의 동작 — 고치기 (P-10) · 취소 (P-11) · 조치 완료 (P-15) · 이력 · 긴급 확인 (P-14).
  * 권한은 서버 함수가 다시 검사한다 (데이터 형식 17장, 결정 D-36)
  */
 export function PhotoActions({ photo, me, siteName }: { photo: Photo; me: Me; siteName: string }) {
@@ -54,7 +54,7 @@ export function PhotoActions({ photo, me, siteName }: { photo: Photo; me: Me; si
           고치기
         </button>
       )}
-      {me.role === "admin" && (
+      {me.role !== "supervisor" && (
         <button
           type="button"
           disabled={busy}

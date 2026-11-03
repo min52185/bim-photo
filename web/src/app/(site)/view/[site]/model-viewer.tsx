@@ -3,8 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
+import { byLevel, GROUP_WIDTH, groupBadges, type Badge, type BadgeGroup } from "@/lib/badge-groups";
 import type { Category } from "@/lib/categories";
-import { countByRoom, photosUrl, roomKey, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
+import { countByRoom, photosUrl, roomKey, urgentRooms, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
@@ -12,10 +13,13 @@ export type RoomInfo = { b: string; r: string; name: string; level: string; unit
 const PHOTO_COLOR = [0.98, 0.45, 0.09]; // 사진 있는 공간 — 주황
 const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑. 3D 안에서 주황과 가장 잘 구분된다
 const BADGE_REACH = 24; // 숫자에서 이만큼(px) 안을 누르면 그 방을 고른 것으로 본다 — 손가락 크기
+const MENU_MARGIN = 80; // 층 목록이 화면 밖으로 나가지 않게 가장자리에서 띄운다 (px)
+const MENU_ROW = 44;
+const MENU_MAX_HEIGHT = 240;
 const PHONE_SCREEN = "(max-width: 767px)"; // Tailwind md 미만
 
 type ModelRoom = { dbId: number; b: string; r: string; box: any };
-type Label = { key: string; x: number; y: number; n: number };
+type FloorMenu = { x: number; y: number; items: { level: string; n: number; index: number }[] };
 
 export function ModelViewer({
   siteCode,
@@ -52,9 +56,11 @@ export function ModelViewer({
     const t = setTimeout(() => setHintState((h) => (h.id === hint.id ? { ...h, text: "" } : h)), 3000);
     return () => clearTimeout(t);
   }, [hint]);
-  const [filter, setFilter] = useState<ViewFilter>({ cat: "", status: "", work: "" });
-  const [labels, setLabels] = useState<Label[]>([]);
-  const labelsRef = useRef<Label[]>([]); // 누른 곳에서 가까운 숫자를 찾을 때 쓴다
+  // 숫자는 조치가 남은 사진을 뜻한다. 조치 완료되면 사라지고, 상태를 바꾸면 다시 볼 수 있다 (D-42)
+  const [filter, setFilter] = useState<ViewFilter>({ cat: "", status: "open", work: "" });
+  const [labels, setLabels] = useState<BadgeGroup[]>([]);
+  const labelsRef = useRef<BadgeGroup[]>([]); // 누른 곳에서 가까운 숫자를 찾을 때 쓴다
+  const [floorMenu, setFloorMenu] = useState<FloorMenu | null>(null);
 
   const roomInfo = useMemo(() => new Map(rooms.map((r) => [roomKey(r.b, r.r), r])), [rooms]);
   // 공간이 등록된 층만, 건물처럼 위층을 위에 둔다. 등록된 층 이름과 하나도 맞지 않으면 전부 보여준다
@@ -65,6 +71,7 @@ export function ModelViewer({
     return (kept.length > 0 ? kept : all).reverse();
   }, [floors, rooms]);
   const counts = useMemo(() => countByRoom(photos, filter), [photos, filter]);
+  const urgent = useMemo(() => urgentRooms(photos, filter), [photos, filter]);
   const works = useMemo(() => [...new Set(photos.map((p) => p.w))].sort((a, b) => a.localeCompare(b, "ko")), [photos]);
   const floorName = floor === null ? null : floors[floor];
   const onFloor = useCallback(
@@ -189,16 +196,20 @@ export function ModelViewer({
     const update = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const next: Label[] = [];
+        const { clientWidth, clientHeight } = v.container;
+        const next: Badge[] = [];
         for (const room of modelRooms) {
           const key = roomKey(room.b, room.r);
           const n = counts.get(key) ?? 0;
           if (!n || !room.box || !onFloor(key)) continue;
           const p = v.worldToClient(room.box.getCenter(new THREE.Vector3()));
-          next.push({ key, x: p.x, y: p.y, n });
+          if (p.x < 0 || p.y < 0 || p.x > clientWidth || p.y > clientHeight) continue;
+          next.push({ key, x: p.x, y: p.y, n, urgent: urgent.has(key), level: roomInfo.get(key)?.level ?? "" });
         }
-        labelsRef.current = next;
-        setLabels(next);
+        const groups = groupBadges(next);
+        labelsRef.current = groups;
+        setLabels(groups);
+        setFloorMenu(null); // 화면이 움직이면 숫자 위치가 바뀐다
       });
     };
     update();
@@ -207,7 +218,7 @@ export function ModelViewer({
       cancelAnimationFrame(frame);
       v.removeEventListener(window.Autodesk.Viewing.CAMERA_CHANGE_EVENT, update);
     };
-  }, [modelRooms, counts, onFloor]);
+  }, [modelRooms, counts, urgent, roomInfo, onFloor]);
 
   // ---------- 방 누르기 (V-03) — 숨긴 방은 누른 지점이 들어 있는 방(가장 작은 것)으로 찾는다 ----------
   useEffect(() => {
@@ -225,14 +236,32 @@ export function ModelViewer({
         setHintState((h) => ({ ...h, text: "" }));
         setPicked({ b, r });
       };
-      // 숫자는 화면에 얹혀 있어 직접 누르지 못한다. 방이 붙어 있어도 누른 곳에서 가장 가까운 숫자를 고른다
+      setFloorMenu(null);
+      // 숫자는 화면에 얹혀 있어 직접 누르지 못한다. 누른 곳에서 가장 가까운 숫자나 묶음을 찾는다
       const badge = labelsRef.current
-        .map((l) => ({ key: l.key, gap: Math.hypot(l.x - x, l.y - y) }))
-        .filter((l) => l.gap <= BADGE_REACH)
-        .sort((a, b) => a.gap - b.gap)[0];
-      if (badge) {
+        .filter((l) => Math.abs(l.y - y) <= BADGE_REACH && Math.abs(l.x - x) <= (l.rooms.length > 1 ? GROUP_WIDTH / 2 + 8 : BADGE_REACH))
+        .sort((a, c) => Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y))[0];
+      if (badge?.rooms.length === 1) {
         const [b, r] = badge.key.split("\u0000");
         pick(b, r);
+        return;
+      }
+      if (badge) {
+        const levels = byLevel(badge.rooms);
+        if (floorName === null && levels.length > 1) {
+          // 층이 섞인 묶음은 확대해도 겹친다 — 층을 고르게 한다
+          const height = Math.min(levels.length * MENU_ROW + 8, MENU_MAX_HEIGHT);
+          setFloorMenu({
+            x: Math.min(Math.max(badge.x, MENU_MARGIN), rect.width - MENU_MARGIN),
+            y: Math.max(8, Math.min(badge.y, rect.height - height - 8)),
+            items: levels
+              .map((l) => ({ ...l, index: floors.indexOf(l.level) }))
+              .filter((l) => l.index >= 0)
+              .sort((a, c) => c.index - a.index),
+          });
+        } else {
+          zoomInto(v, modelRooms, new Set(badge.rooms.map((r) => r.key)));
+        }
         return;
       }
       // 빈 하늘 · 건물 밖처럼 아무것도 맞지 않으면 null
@@ -255,7 +284,7 @@ export function ModelViewer({
     };
     el.addEventListener("click", onClick);
     return () => el.removeEventListener("click", onClick);
-  }, [modelRooms, floorName, onFloor, setHint]);
+  }, [modelRooms, floors, floorName, onFloor, setHint]);
 
   function pickFloor(i: number | null) {
     const ext = levelsRef.current;
@@ -326,7 +355,7 @@ export function ModelViewer({
           ))}
         </select>
         <span className="text-xs text-slate-500">
-          사진 {total}장 · 공간 {counts.size}곳
+          {filter.status === "open" ? "조치 전 사진" : "사진"} {total}장 · 공간 {counts.size}곳
         </span>
       </div>
 
@@ -370,12 +399,37 @@ export function ModelViewer({
               <span
                 key={l.key}
                 style={{ left: l.x, top: l.y }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-600 px-1.5 text-xs font-bold text-white shadow"
+                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold text-white shadow ${
+                  l.rooms.length > 1 ? "rounded border border-white py-0.5" : "rounded-full"
+                } ${l.urgent ? "bg-red-600" : "bg-orange-600"}`}
               >
-                {l.n}
+                {l.rooms.length > 1 ? `${l.rooms.length}곳 · ${l.n}장` : l.n}
               </span>
             ))}
           </div>
+
+          {/* 여러 층이 섞인 묶음을 누르면 층을 고른다 */}
+          {floorMenu && (
+            <div
+              style={{ left: floorMenu.x, top: floorMenu.y }}
+              className="absolute z-20 flex max-h-60 w-36 -translate-x-1/2 flex-col overflow-y-auto rounded-lg bg-white p-1 text-sm shadow-lg"
+            >
+              {floorMenu.items.map((item) => (
+                <button
+                  key={item.level}
+                  type="button"
+                  onClick={() => {
+                    setFloorMenu(null);
+                    pickFloor(item.index);
+                  }}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded px-2 text-left hover:bg-slate-100"
+                >
+                  <span className="truncate">{item.level}</span>
+                  <span className="font-semibold text-orange-600">{item.n}장</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* 위쪽 가운데 — 아래의 Autodesk 도구 막대와 겹치지 않게. 폰에서는 접은 층 버튼 아래 */}
           {(status || hint.text) && (
@@ -413,7 +467,8 @@ export function ModelViewer({
             <div className="flex flex-col gap-3 overflow-y-auto p-4 text-sm">
               <p className="text-slate-600">층을 고르고 방을 누르면 여기에 그 방의 사진이 열립니다.</p>
               <h2 className="font-semibold">
-                사진 있는 공간{floorName ? ` (${floorName})` : ""} {withPhotos.length}곳
+                {filter.status === "open" ? "조치 전 사진이 있는 공간" : "사진 있는 공간"}
+                {floorName ? ` (${floorName})` : ""} {withPhotos.length}곳
               </h2>
               {withPhotos.length === 0 ? (
                 <p className="text-slate-500">조건에 맞는 사진이 아직 없습니다</p>
@@ -449,6 +504,18 @@ function keepPhoneTools(v: any) {
     const id = settings.getControlId(i);
     if (id !== "toolbar-fullscreenTool") settings.getControl(id).setVisible(false);
   }
+}
+
+/** 그 방들의 가운데로 2배 확대한다. 방 크기와 상관없이 누를 때마다 커져서 묶음이 언젠가는 풀린다 */
+function zoomInto(v: any, modelRooms: ModelRoom[], keys: Set<string>) {
+  const THREE = window.THREE;
+  const centers = modelRooms
+    .filter((m) => m.box && keys.has(roomKey(m.b, m.r)))
+    .map((m) => m.box.getCenter(new THREE.Vector3()));
+  if (centers.length === 0) return;
+  const center = centers.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(centers.length);
+  const away = v.navigation.getPosition().clone().sub(v.navigation.getTarget()).multiplyScalar(0.5);
+  v.navigation.setView(center.clone().add(away), center);
 }
 
 /** 방의 3D 범위 (조각들의 합) */
