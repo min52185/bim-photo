@@ -37,16 +37,17 @@ public partial class PrepWindow : Window
             : $"공유 매개변수를 새로 만들어 Room에 붙입니다: {string.Join(" · ", plan.MissingParams)}";
 
         int units = plan.Types.Sum(t => t.Units.Count);
-        SummaryText.Text = $"② 세대 {units}개 · 타입 {plan.Types.Count}개"
+        SummaryText.Text = "②"
+                           + (plan.ExistingRooms.Count > 0 ? $" 이름 유지 Room {plan.ExistingRooms.Count}개 ·" : "")
+                           + $" 나눌 수 있는 세대 {units}개 · 타입 {plan.Types.Count}개"
                            + (plan.Exceptions.Count > 0 ? $" · 예외 {plan.Exceptions.Count}줄" : "")
                            + (plan.Commons.Count > 0 ? $" · 공용부 {plan.Commons.Count}개" : "")
-                           + (plan.ExistingRooms.Count > 0 ? $" · 실별 Room {plan.ExistingRooms.Count}개" : "")
                            + (plan.EmptySpaces.Count > 0 ? $" · Room 없는 공간 {plan.EmptySpaces.Count}개 (이름 찾음 {plan.EmptySpaces.Count(r => r.Apply)})" : "")
                            + (plan.PreparedCount > 0 ? $" · 이미 준비됨 {plan.PreparedCount}개 (건너뜀)" : "");
 
         Fill(ExceptionsGrid, ExceptionsTab, "예외", plan.Exceptions);
         Fill(CommonsGrid, CommonsTab, "공용부", plan.Commons);
-        Fill(ExistingGrid, ExistingTab, "실별 Room", plan.ExistingRooms);
+        Fill(ExistingGrid, ExistingTab, "이름 유지", plan.ExistingRooms);
         Fill(EmptyGrid, EmptyTab, "Room 없는 공간", plan.EmptySpaces);
 
         TypesTab.Header = $"세대 타입 ({plan.Types.Count})";
@@ -54,10 +55,9 @@ public partial class PrepWindow : Window
         if (plan.Types.Count > 0)
             TypeList.SelectedIndex = 0;
         else
-        {
             TypesTab.Visibility = Visibility.Collapsed;
-            Tabs.SelectedItem = new[] { ExceptionsTab, EmptyTab, CommonsTab, ExistingTab }.FirstOrDefault(t => t.Visibility == Visibility.Visible);
-        }
+        // 세대 나누기는 꺼져 있을 수 있으므로, 실제로 적용될 이름 유지 표부터 보여준다
+        Tabs.SelectedItem = new[] { ExistingTab, TypesTab, ExceptionsTab, EmptyTab, CommonsTab }.FirstOrDefault(t => t.Visibility == Visibility.Visible);
 
         NoticeText.Text = string.Join("\n", plan.Notices);
     }
@@ -76,7 +76,7 @@ public partial class PrepWindow : Window
         grid.ItemsSource = rows;
     }
 
-    // 예외 · 공용부 · 실별 Room 표는 줄 단위로 고치는 같은 모양이다
+    // 예외 · 공용부 · 이름 유지 표는 줄 단위로 고치는 같은 모양이다
     private static void AddRowColumns(DataGrid grid)
     {
         grid.AutoGenerateColumns = false;
@@ -214,6 +214,11 @@ public partial class PrepWindow : Window
             }
         }
 
+        // 나누기로 한 세대는 이름 유지 줄을 쓰지 않는다. 한 Room에 두 줄이 적용되면 안 된다 (결정 D-39)
+        var splitRooms = _plan.Rows.Where(r => r.Apply && r.Kind == "세대" && r.RoomId is not null).Select(r => r.RoomId!.Value).ToHashSet();
+        foreach (PrepRow row in _plan.ExistingRooms.Where(r => r.RoomId is not null && splitRooms.Contains(r.RoomId.Value)))
+            row.Apply = false;
+
         string? problem = Validate();
         if (problem is not null)
         {
@@ -244,11 +249,15 @@ public partial class PrepWindow : Window
                 return $"{r.NewNumber}의 공간종류를 목록에서 고르세요";
         }
 
-        var dup = rows.GroupBy(r => r.NewNumber).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        // 번호를 바꾸는 줄만 본다. 이름 유지 줄의 겹침은 원래 모델에 있던 것이라 분석 때 알렸다
+        var dup = rows.GroupBy(r => r.NewNumber)
+            .Where(g => g.Count() > 1 && g.Any(r => r.NewNumber != r.CurrentNumber))
+            .Select(g => g.Key)
+            .ToList();
         if (dup.Count > 0)
             return $"새 번호가 서로 겹칩니다: {string.Join(", ", dup)}";
 
-        var taken = rows.Select(r => r.NewNumber).Where(_plan.OtherNumbers.Contains).ToList();
+        var taken = rows.Where(r => r.NewNumber != r.CurrentNumber).Select(r => r.NewNumber).Where(_plan.OtherNumbers.Contains).ToList();
         if (taken.Count > 0)
             return $"표에 없는 다른 Room이 이미 쓰는 번호입니다: {string.Join(", ", taken)}";
 

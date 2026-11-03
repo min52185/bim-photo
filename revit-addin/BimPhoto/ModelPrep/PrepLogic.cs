@@ -139,6 +139,26 @@ public static class SpaceOwnership
     }
 }
 
+/// <summary>이미 있는 Room 이름에서 호 · 공간종류를 읽는다. 이름과 번호는 바꾸지 않는다 (결정 D-39)</summary>
+public static class RoomNames
+{
+    public sealed record Reading(string Unit, string SpaceType);
+
+    // 102(근생) · 102 근생 · 102호 · 102호 거실 · 101동 308호 욕실. 사무실1-1 · 1층 복도 · 화장실(남)은 호가 아니다
+    private static readonly Regex UnitFirst = new(
+        "^(?:\\d+동\\s*)?([A-Za-z]?\\d{2,5})(?:호)?(?:\\s*[(（]\\s*(.*?)\\s*[)）]|\\s+(.+))?$");
+
+    public static Reading Read(string name, string number)
+    {
+        string trimmed = name.Trim();
+        Match m = UnitFirst.Match(trimmed);
+        if (!m.Success)
+            return new Reading(UnitLayout.UnitFromNumber(number), SpaceTypes.TypeOf(trimmed));
+        string rest = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+        return new Reading(m.Groups[1].Value, SpaceTypes.TypeOf(rest));
+    }
+}
+
 /// <summary>Room 없는 공간의 이름과 번호 (결정 D-31). 영역 안의 문자 → 내용물 순서로 찾고, 모르면 null</summary>
 public static class EmptySpaceNames
 {

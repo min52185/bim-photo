@@ -14,7 +14,7 @@ namespace BimPhoto.ModelPrep;
 public sealed class PrepRow
 {
     public bool Apply { get; set; } = true;
-    public string Kind { get; init; } = "";          // 세대 / 새 공간 / 공용부 / 실별 Room / 소속 미정 / Room 없는 공간
+    public string Kind { get; init; } = "";          // 세대 / 새 공간 / 공용부 / 이름 유지 / 소속 미정 / Room 없는 공간
     public string Level { get; init; } = "";
     public string CurrentNumber { get; init; } = "";
     public string NewNumber { get; set; } = "";
@@ -102,6 +102,9 @@ public sealed class PrepPlan
 ///   5. 시험을 모두 되돌리고, 같은 구조 세대를 타입으로 묶어 미리보기로 보여준다. 분석 기록 파일도 남긴다
 ///
 /// 어느 세대 소속도 아닌 영역(코어의 PD · 계단 등)은 안의 문자 · 내용물로 이름을 찾아 따로 보여준다 (결정 D-31)
+///
+/// 전체 검사는 Room의 이름과 번호를 바꾸지 않고 호 · 공간종류만 채운다. 안을 나눌 수 있는 세대는 꺼 둔 타입으로 보여주고,
+/// 사람이 켠 타입만 나눈다 (결정 D-39)
 /// </summary>
 internal static class PrepPlanner
 {
@@ -222,9 +225,13 @@ internal static class PrepPlanner
             }
         }
 
-        AddTypes(plan, analyses, usedNumbers, auto);
+        // 전체 검사: 나눌 공간이 찾아진 세대만 타입으로 보여주고 꺼 둔다. 사람이 고른 Room은 바로 나눈다
+        List<UnitAnalysis> splittable = auto ? analyses.Where(a => a.Split.Found.Count > 0).ToList() : analyses;
+        AddTypes(plan, splittable, usedNumbers, auto);
+        if (auto && plan.Types.Count > 0)
+            plan.Notices.Add("안을 나눌 수 있는 세대가 있습니다. 나누려면 세대 타입을 켜세요. 켜지 않으면 Room 이름을 그대로 둡니다");
 
-        int grouped = analyses.Count(a => a.Split.GroupIds.Count > 0);
+        int grouped = splittable.Count(a => a.Split.GroupIds.Count > 0);
         if (grouped > 0)
             plan.Notices.Add($"세대 {grouped}개는 모델 그룹 안에 있어 적용하면 그룹을 풉니다. 설계 원본이 아니라 사진용 복사본에서 하세요");
 
@@ -250,23 +257,28 @@ internal static class PrepPlanner
             plan.Commons.Add(row);
         }
 
-        // 이미 실별로 나뉜 Room — 나누지 않고 호 · 공간종류만 채운다. 호를 못 뽑으면 꺼 두고 사람이 적는다
-        foreach (Room room in existing)
+        // 이름이 있는 Room — 이름과 번호는 그대로 두고 호 · 공간종류만 채운다 (결정 D-39)
+        foreach (Room room in auto ? existing.Concat(units) : existing)
         {
-            string unit = UnitLayout.UnitFromNumber(room.Number);
+            string name = NameOf(room);
+            RoomNames.Reading read = RoomNames.Read(name, room.Number);
+            bool named = name.Trim().Length > 0;
             var row = new PrepRow
             {
-                Apply = unit.Length > 0,
-                Kind = "실별 Room",
+                Apply = named,
+                Kind = "이름 유지",
                 Level = room.Level?.Name ?? "",
                 CurrentNumber = room.Number,
                 NewNumber = room.Number,
-                Name = NameOf(room),
-                Unit = unit,
-                SpaceType = SpaceTypes.RoomTypeOf(NameOf(room)) ?? "기타",
+                Name = name,
+                Unit = read.Unit,
+                SpaceType = read.SpaceType,
                 AreaM2 = room.Area * SqFtToM2,
                 RoomId = room.Id,
-                Note = unit.Length > 0 ? "" : "번호에서 호를 찾지 못했습니다. 호를 적고 켜세요",
+                Note = !named ? "이름이 없습니다. 이름을 적고 켜세요"
+                    : read.SpaceType == "기타" ? "공간종류를 확인하세요"
+                    : read.Unit.Length == 0 && SpaceTypes.RoomTypeOf(name) is not null ? "세대 안 공간이면 호를 적으세요"
+                    : "",
             };
             plan.Rows.Add(row);
             plan.ExistingRooms.Add(row);
@@ -285,6 +297,15 @@ internal static class PrepPlanner
         plan.EmptySpaces.Clear();
         plan.EmptySpaces.AddRange(empties);
 
+        // 모델에 원래 겹쳐 있던 번호는 적용을 막지 않고 알린다. 서버 공간 등록에서 빠지기 때문이다
+        List<string> twins = plan.Rows.Where(r => r.RoomId is not null && r.NewNumber == r.CurrentNumber)
+            .GroupBy(r => r.NewNumber)
+            .Where(g => g.Select(r => r.RoomId!.Value).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToList();
+        if (twins.Count > 0)
+            plan.Notices.Add($"번호가 겹치는 Room이 있습니다 ({string.Join(", ", twins)}). 표에서 번호를 고치지 않으면 서버 공간 등록에서 빠집니다");
+
         var inPlan = plan.Rows.Where(r => r.RoomId is not null).Select(r => r.RoomId!.Value).ToHashSet();
         foreach (Room other in new FilteredElementCollector(doc)
                      .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>())
@@ -294,7 +315,7 @@ internal static class PrepPlanner
         }
 
         log.Add("");
-        log.Add($"[세대 타입] {plan.Types.Count}개, 예외 줄 {plan.Exceptions.Count}개, 공용부 {plan.Commons.Count}개, 실별 Room {plan.ExistingRooms.Count}개, Room 없는 공간 {plan.EmptySpaces.Count}개(이름 찾음 {plan.EmptySpaces.Count(r => r.Apply)}), 이미 준비됨 {plan.PreparedCount}개");
+        log.Add($"[세대 타입] {plan.Types.Count}개, 예외 줄 {plan.Exceptions.Count}개, 공용부 {plan.Commons.Count}개, 이름 유지 {plan.ExistingRooms.Count}개, Room 없는 공간 {plan.EmptySpaces.Count}개(이름 찾음 {plan.EmptySpaces.Count(r => r.Apply)}), 이미 준비됨 {plan.PreparedCount}개");
         foreach (PrepType t in plan.Types)
             log.Add($"  {t.Title}: {string.Join(", ", t.Units)} — {string.Join(" / ", t.Parts.Select(p => $"{p.Name} {p.AreaText}㎡"))}");
 
@@ -331,12 +352,12 @@ internal static class PrepPlanner
             List<SpacePart> ordered = UnitLayout.Ordered(found.Keys.Prepend(main));
             UnitLayout.Name(ordered);
 
-            // 나누지 않는 세대 — 번호 · 호 · 공간종류만 정리
+            // 나누지 않는 세대 — 이름은 그대로 두고 번호 · 호 · 공간종류만 정리 (결정 D-39)
             if (split.Found.Count == 0)
             {
                 string currentType = SharedParams.Get(unit, SharedParams.SpaceType);
-                if (SpaceTypes.IsKnown(currentType))
-                    (main.Name, main.SpaceType) = (NameOf(unit), currentType);
+                (main.Name, main.SpaceType) = (NameOf(unit),
+                    SpaceTypes.IsKnown(currentType) ? currentType : SpaceTypes.TypeOf(NameOf(unit)));
                 main.Note = split.InteriorWalls > 0
                     ? $"세대 안 벽 {split.InteriorWalls}개를 찾았지만 나뉜 공간이 없어 나누지 않음 — 분석 기록을 확인하세요"
                     : "나눌 빈 영역 없음 — 세대 안에 벽이 없습니다";
@@ -377,6 +398,7 @@ internal static class PrepPlanner
             UnitAnalysis sample = group[0];
             var type = new PrepType
             {
+                Apply = !auto,      // 전체 검사에서는 사람이 켠 타입만 나눈다 (결정 D-39)
                 Code = UnitLayout.TypeCode(index++),
                 Units = group.Select(a => a.Code).ToList(),
                 Parts = sample.Ordered.Select((p, i) => new PrepTypePart

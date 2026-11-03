@@ -70,7 +70,7 @@
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <StackPanel Orientation="Horizontal" Margin="0,3">
-                  <CheckBox IsChecked="{Binding Apply}" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="끄면 이 타입은 적용하지 않습니다" />
+                  <CheckBox IsChecked="{Binding Apply}" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="켜면 이 타입의 세대를 나눕니다. 끄면 Room 이름을 그대로 둡니다" />
                   <TextBlock Text="{Binding Title}" />
                 </StackPanel>
               </DataTemplate>
@@ -138,10 +138,10 @@
         </DockPanel>
       </TabItem>
 
-      <TabItem x:Name="ExistingTab" Header="실별 Room">
+      <TabItem x:Name="ExistingTab" Header="이름 유지">
         <DockPanel Margin="4">
           <TextBlock DockPanel.Dock="Top" Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,6"
-                     Text="이름이 욕실 · 침실처럼 이미 실별로 나뉜 Room입니다. 나누지 않고 호 · 공간종류만 채웁니다. 호는 번호 앞부분에서 뽑았습니다" />
+                     Text="이미 이름이 있는 Room입니다. 이름과 번호는 그대로 두고 호 · 공간종류만 채웁니다. 호는 이름(102(근생))이나 번호(301-02)에서 찾았고, 없으면 비워 둡니다" />
           <DataGrid x:Name="ExistingGrid" />
         </DockPanel>
       </TabItem>
