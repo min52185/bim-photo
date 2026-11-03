@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authErrorText, buttonClass, Field, inputClass } from "@/components/auth-card";
@@ -44,6 +45,9 @@ export function LoginForm() {
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "로그인 중…" : "로그인"}
       </button>
+      <Link href="/forgot-password" className="text-center text-sm text-slate-600 underline underline-offset-2">
+        비밀번호를 잊으셨나요?
+      </Link>
     </form>
   );
 }

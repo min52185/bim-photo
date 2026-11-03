@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import QRCode from "qrcode";
 import { Suspense } from "react";
 import { AdminShell } from "@/components/admin-shell";
+import { readAll } from "@/lib/read-all";
 import { isLocalOrigin, siteOrigin } from "@/lib/site-origin";
 import { spaceLabel } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
@@ -25,20 +26,38 @@ export default function QrPage({ params }: PageProps<"/admin/[site]/qr">) {
 
 const byText = (a: string, b: string) => a.localeCompare(b, "ko", { numeric: true });
 
+type SpaceRow = { id: string; building_id: string; room_number: string; name: string; level: string | null; unit: string | null };
+
 async function Cards({ siteId, siteName }: { siteId: string; siteName: string }) {
   const supabase = await createClient();
   const origin = siteOrigin(await headers());
 
-  const [{ data: buildings }, { data: spaces }, { data: tags }] = await Promise.all([
+  const [{ data: buildings }, spaces, tags] = await Promise.all([
     supabase.from("buildings").select("id, code, name").eq("site_id", siteId),
-    supabase.from("spaces").select("id, building_id, room_number, name, level, unit").eq("site_id", siteId),
-    supabase.from("location_tags").select("code, space_id").eq("site_id", siteId).eq("kind", "qr").eq("active", true),
+    readAll<SpaceRow>((from, to) =>
+      supabase
+        .from("spaces")
+        .select("id, building_id, room_number, name, level, unit")
+        .eq("site_id", siteId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll<{ code: string; space_id: string }>((from, to) =>
+      supabase
+        .from("location_tags")
+        .select("code, space_id")
+        .eq("site_id", siteId)
+        .eq("kind", "qr")
+        .eq("active", true)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   const buildingOf = new Map((buildings ?? []).map((b) => [b.id, b]));
-  const spaceOf = new Map((spaces ?? []).map((s) => [s.id, s]));
+  const spaceOf = new Map(spaces.map((s) => [s.id, s]));
 
   const cards: QrCard[] = await Promise.all(
-    (tags ?? []).flatMap((t) => {
+    tags.flatMap((t) => {
       const s = spaceOf.get(t.space_id);
       const b = s && buildingOf.get(s.building_id);
       if (!s || !b) return [];

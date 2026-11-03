@@ -119,7 +119,7 @@ export function SpacePreview({
       </ul>
       {prepared.noType > 0 && (
         <p className="text-sm text-slate-600">
-          공간종류가 빈 공간 {prepared.noType}개는 모델 준비를 하지 않은 Room입니다. 그대로 등록해도 됩니다.
+          공간종류가 빈 공간 {prepared.noType}개는 모델 준비를 하지 않은 Room입니다. 그대로 등록해도 되고, 이미 등록된 호 · 공간종류는 지워지지 않습니다.
         </p>
       )}
       {skipped > 0 && (
@@ -132,7 +132,7 @@ export function SpacePreview({
         </details>
       )}
       <p className="text-sm text-slate-600">
-        이미 있는 공간(같은 동 · 번호)은 이름 · 층 · 호 · 공간종류만 고칩니다. 새 공간마다 QR 표식이 하나씩 생깁니다.
+        이미 있는 공간(같은 동 · 번호)은 이름 · 층을 고치고, 호 · 공간종류는 값이 있을 때만 고칩니다. 새 공간마다 QR 표식이 하나씩 생깁니다.
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button type="button" onClick={register} disabled={pending || prepared.rows.length === 0} className={buttonClass}>

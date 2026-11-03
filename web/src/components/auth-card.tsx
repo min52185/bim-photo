@@ -36,6 +36,8 @@ export function authErrorText(message: string) {
   if (/already registered|already been registered/i.test(message)) return "이미 가입한 이메일입니다. 로그인하세요";
   if (/password should be at least/i.test(message)) return "비밀번호는 6자 이상이어야 합니다";
   if (/valid email|invalid format/i.test(message)) return "이메일 형식이 아닙니다";
-  if (/rate limit|too many/i.test(message)) return "잠시 뒤에 다시 시도하세요";
+  if (/rate limit|too many|security purposes/i.test(message)) return "잠시 뒤에 다시 시도하세요";
+  if (/not authorized/i.test(message)) return "지금은 이 이메일로 메일을 보낼 수 없습니다. 현장 관리자에게 문의하세요";
+  if (/should be different/i.test(message)) return "이전과 다른 비밀번호를 쓰세요";
   return `문제가 생겼습니다: ${message}`;
 }

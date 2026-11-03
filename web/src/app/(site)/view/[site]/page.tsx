@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
+import { readAll } from "@/lib/read-all";
 import { categoriesFor } from "@/lib/roles";
 import { getMembership } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
@@ -20,6 +21,9 @@ export default function ViewPage({ params }: PageProps<"/view/[site]">) {
     </Suspense>
   );
 }
+
+type PhotoRow = { building_code: string; room_number: string; category_key: string; status: PhotoStat["s"]; work_type: string };
+type SpaceRow = { building_id: string; room_number: string; name: string; level: string | null; unit: string | null };
 
 async function ViewScreen({ siteCode }: { siteCode: string }) {
   const user = await requireUser(`/view/${encodeURIComponent(siteCode)}`);
@@ -47,12 +51,15 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
   }
 
   // 색칠용: 현장 사진의 (동, Room 번호, 분류, 상태, 공종) — 보기는 구성원만 (RLS)
-  const { data: photos } = await supabase
-    .from("photo_list")
-    .select("building_code, room_number, category_key, status, work_type")
-    .eq("site_code", site.code)
-    .limit(5000);
-  const stats: PhotoStat[] = (photos ?? []).map((p) => ({
+  const photos = await readAll<PhotoRow>((from, to) =>
+    supabase
+      .from("photo_list")
+      .select("building_code, room_number, category_key, status, work_type")
+      .eq("site_code", site.code)
+      .order("id")
+      .range(from, to),
+  );
+  const stats: PhotoStat[] = photos.map((p) => ({
     b: p.building_code,
     r: p.room_number,
     c: p.category_key,
@@ -61,12 +68,19 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
   }));
 
   // 서버에 등록된 공간 — 이름 · 층 (층을 고르면 그 층 공간만 목록 · 숫자 표시)
-  const [{ data: buildings }, { data: spaces }] = await Promise.all([
+  const [{ data: buildings }, spaces] = await Promise.all([
     supabase.from("buildings").select("id, code").eq("site_id", site.id),
-    supabase.from("spaces").select("building_id, room_number, name, level, unit").eq("site_id", site.id),
+    readAll<SpaceRow>((from, to) =>
+      supabase
+        .from("spaces")
+        .select("building_id, room_number, name, level, unit")
+        .eq("site_id", site.id)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   const codeOf = new Map((buildings ?? []).map((b) => [b.id, b.code]));
-  const rooms: RoomInfo[] = (spaces ?? []).map((s) => ({
+  const rooms: RoomInfo[] = spaces.map((s) => ({
     b: codeOf.get(s.building_id) ?? "",
     r: s.room_number,
     name: s.name,

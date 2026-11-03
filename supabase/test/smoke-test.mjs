@@ -328,6 +328,18 @@ await check("공간 등록 (A-01) — 이미 있는 공간을 다시 등록하�
   return `동 +${x.buildings_added}, 공간 +${x.spaces_added} / 갱신 ${x.spaces_updated}, QR +${x.tags_added}`;
 });
 
+await check("빈 값으로 다시 등록해도 호 · 공간종류 유지 (D-41)", async () => {
+  const sp = s["T101-01"];
+  const r = await rpc("register_spaces", {
+    p_site_id: s.TEST,
+    p_spaces: [{ building_code: "T1", room_number: sp.room_number, name: sp.name, level: sp.level, unit: "", space_type: "" }],
+  }, s.admin);
+  expect(r.ok, why(r));
+  const read = await rest(`spaces?select=unit,space_type&id=eq.${sp.id}`, { as: s.admin });
+  expect(read.json?.[0]?.unit === sp.unit && read.json?.[0]?.space_type === "거실", JSON.stringify(read.json));
+  return `호 ${read.json[0].unit}, ${read.json[0].space_type}`;
+});
+
 // ---------- 서비스 기능 (7-2, 003_service.sql) ----------
 console.log("\n[서비스 — 현장 만들기 · 초대]");
 

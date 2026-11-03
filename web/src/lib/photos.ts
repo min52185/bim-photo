@@ -1,4 +1,5 @@
 import "server-only";
+import { readAll } from "@/lib/read-all";
 import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseUrl } from "@/lib/supabase/config";
@@ -91,20 +92,16 @@ const uniqSorted = (values: (string | null)[]) =>
 
 type SpaceRow = { room_number: string; name: string; level: string | null; unit: string | null };
 
-// 그 동의 공간 — 찾기 선택지용. Supabase는 한 번에 1000줄까지 주므로 나눠 읽는다
-async function spacesOf(supabase: Awaited<ReturnType<typeof createClient>>, buildingId: string) {
-  const all: SpaceRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data } = await supabase
+// 그 동의 공간 — 찾기 선택지용
+const spacesOf = (supabase: Awaited<ReturnType<typeof createClient>>, buildingId: string) =>
+  readAll<SpaceRow>((from, to) =>
+    supabase
       .from("spaces")
       .select("room_number, name, level, unit")
       .eq("building_id", buildingId)
       .order("room_number")
-      .range(from, from + 999);
-    all.push(...((data ?? []) as SpaceRow[]));
-    if ((data ?? []).length < 1000) return all;
-  }
-}
+      .range(from, to),
+  );
 
 export async function loadPhotoScreen(
   siteCode: string,

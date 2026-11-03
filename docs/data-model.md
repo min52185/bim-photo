@@ -459,6 +459,7 @@ GET {SUPABASE_URL}/rest/v1/photo_list
 
 - **배치되지 않았거나 면적이 0인 Room은 넣지 않습니다**
 - 같은 동에 같은 Room 번호가 두 번 있으면 서버가 등록을 거부합니다. 그래서 애드인은 그런 Room과 동 · 번호 · 이름이 빈 Room을 미리 빼고, 저장하기 전에 그 목록을 보여줍니다
+- 이미 있는 공간을 다시 등록하면 이름 · 층 · 면적 · 고유 ID는 바꾸고, 호 · 공간종류는 **값이 있을 때만** 바꿉니다 (결정 D-41)
 - 관리자 웹은 `spaces` 배열을 그대로 `register_spaces(p_site_id, p_spaces)`에 넘깁니다. 결과로 `buildings_added`, `spaces_added`, `spaces_updated`, `tags_added`를 돌려받아 화면에 보여줍니다
 
 ---
@@ -564,6 +565,14 @@ https://<사이트 주소>/view/{site_code}
 - 한 사람이 만들 수 있는 현장 수를 넘으면 거부합니다 (16장)
 - 한 번에 `sites`(만든 사람 기록) + `site_members`(만든 사람 `admin`) + **기본 공종 목록**(`work_types`)을 넣습니다
 - 화면에는 "현장 코드는 Revit 프로젝트 정보의 **프로젝트 번호**와 같아야 합니다"를 함께 보여줍니다
+
+### 비밀번호 찾기 (C-05, 결정 D-40)
+
+1. `/forgot-password`에서 이메일을 넣으면 브라우저가 `resetPasswordForEmail`을 부릅니다. 돌아올 주소는 `/auth/confirm?next=/reset-password`
+2. 메일의 링크를 열면 `/auth/confirm?code=…`으로 돌아오고, 사이트 서버가 `exchangeCodeForSession`으로 로그인 쿠키를 만듭니다. 요청한 브라우저에 남은 값이 있어야 합니다
+3. `/reset-password`에서 `updateUser`로 새 비밀번호를 저장합니다
+
+Supabase 기본 메일은 프로젝트 팀원 주소로만, 시간당 2통 보냅니다. 일반 사용자에게 보내려면 SMTP를 연결합니다. Redirect URLs에 사이트 주소가 있어야 합니다.
 
 ### 초대 (A-03)
 
