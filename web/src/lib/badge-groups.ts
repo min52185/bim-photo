@@ -1,10 +1,10 @@
 // 3D 보기의 숫자 묶기 (V-04, 결정 D-42). 화면 위 위치만 보므로 뷰어 없이 시험할 수 있다
 
-/** 방 하나의 숫자 */
-export type Badge = { key: string; x: number; y: number; n: number; urgent: boolean; level: string };
+/** 방 하나의 숫자. urgent 는 조치 전 긴급 사진이 있는 방, done 은 조치가 끝난 것으로 보여줄 방 */
+export type Badge = { key: string; x: number; y: number; n: number; urgent: boolean; done: boolean; level: string };
 
 /** 화면에 그릴 표시. 방이 하나면 낱개 숫자, 둘 이상이면 묶음 */
-export type BadgeGroup = { key: string; x: number; y: number; n: number; urgent: boolean; rooms: Badge[] };
+export type BadgeGroup = { key: string; x: number; y: number; n: number; urgent: boolean; done: boolean; rooms: Badge[] };
 
 /** 이보다 가까운 숫자는 손가락으로 구분해 누를 수 없다 (px) */
 export const GROUP_REACH = 44;
@@ -25,6 +25,7 @@ function joined(rooms: Badge[], key: string): BadgeGroup {
     y: rooms.reduce((sum, r) => sum + r.y, 0) / rooms.length,
     n: rooms.reduce((sum, r) => sum + r.n, 0),
     urgent: rooms.some((r) => r.urgent),
+    done: rooms.every((r) => r.done), // 조치 전이 하나라도 섞이면 노랑
     rooms,
   };
 }

@@ -5,12 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
 import { byLevel, GROUP_WIDTH, groupBadges, type Badge, type BadgeGroup } from "@/lib/badge-groups";
 import type { Category } from "@/lib/categories";
-import { countByRoom, photosUrl, roomKey, urgentRooms, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
+import { countByRoom, doneRooms, photosUrl, roomKey, urgentRooms, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
 
-const PHOTO_COLOR = [0.98, 0.45, 0.09]; // 사진 있는 공간 — 주황
+// 사진 있는 공간의 색 (D-42). 숫자 · 묶음 · 옆 목록도 같은 규칙이다
+const OPEN_COLOR = [0.98, 0.8, 0.08]; // 조치 전 — 노랑
+const URGENT_COLOR = [0.86, 0.15, 0.15]; // 조치 전 긴급 — 빨강
+const DONE_COLOR = [0.02, 0.59, 0.41]; // 조치 완료 — 초록
+const toneText = (urgent: boolean, done: boolean) => (urgent ? "text-red-600" : done ? "text-emerald-700" : "text-amber-700");
 const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑. 3D 안에서 주황과 가장 잘 구분된다
 const BADGE_REACH = 24; // 숫자에서 이만큼(px) 안을 누르면 그 방을 고른 것으로 본다 — 손가락 크기
 const MENU_MARGIN = 80; // 층 목록이 화면 밖으로 나가지 않게 가장자리에서 띄운다 (px)
@@ -72,6 +76,7 @@ export function ModelViewer({
   }, [floors, rooms]);
   const counts = useMemo(() => countByRoom(photos, filter), [photos, filter]);
   const urgent = useMemo(() => urgentRooms(photos, filter), [photos, filter]);
+  const done = useMemo(() => doneRooms(photos, filter), [photos, filter]);
   const works = useMemo(() => [...new Set(photos.map((p) => p.w))].sort((a, b) => a.localeCompare(b, "ko")), [photos]);
   const floorName = floor === null ? null : floors[floor];
   const onFloor = useCallback(
@@ -177,7 +182,15 @@ export function ModelViewer({
     for (const room of modelRooms) {
       const key = roomKey(room.b, room.r);
       const isPicked = picked && picked.b === room.b && picked.r === room.r;
-      const color = isPicked ? PICK_COLOR : (counts.get(key) ?? 0) > 0 ? PHOTO_COLOR : null;
+      const color = isPicked
+        ? PICK_COLOR
+        : (counts.get(key) ?? 0) === 0
+          ? null
+          : urgent.has(key)
+            ? URGENT_COLOR
+            : done.has(key)
+              ? DONE_COLOR
+              : OPEN_COLOR;
       if (color) {
         v.show(room.dbId);
         v.setThemingColor(room.dbId, new THREE.Vector4(color[0], color[1], color[2], 0.85), v.model, true);
@@ -185,7 +198,7 @@ export function ModelViewer({
     }
     v.hide(hide); // 사진이 없는 방은 상자가 가리지 않게 숨긴다 (누르면 위치로 찾음)
     v.impl.invalidate(true);
-  }, [modelRooms, counts, picked]);
+  }, [modelRooms, counts, urgent, done, picked]);
 
   // ---------- 숫자 라벨 — 화면을 돌릴 때마다 위치 다시 계산 ----------
   useEffect(() => {
@@ -204,7 +217,7 @@ export function ModelViewer({
           if (!n || !room.box || !onFloor(key)) continue;
           const p = v.worldToClient(room.box.getCenter(new THREE.Vector3()));
           if (p.x < 0 || p.y < 0 || p.x > clientWidth || p.y > clientHeight) continue;
-          next.push({ key, x: p.x, y: p.y, n, urgent: urgent.has(key), level: roomInfo.get(key)?.level ?? "" });
+          next.push({ key, x: p.x, y: p.y, n, urgent: urgent.has(key), done: done.has(key), level: roomInfo.get(key)?.level ?? "" });
         }
         const groups = groupBadges(next);
         labelsRef.current = groups;
@@ -218,7 +231,7 @@ export function ModelViewer({
       cancelAnimationFrame(frame);
       v.removeEventListener(window.Autodesk.Viewing.CAMERA_CHANGE_EVENT, update);
     };
-  }, [modelRooms, counts, urgent, roomInfo, onFloor]);
+  }, [modelRooms, counts, urgent, done, roomInfo, onFloor]);
 
   // ---------- 방 누르기 (V-03) — 숨긴 방은 누른 지점이 들어 있는 방(가장 작은 것)으로 찾는다 ----------
   useEffect(() => {
@@ -399,9 +412,9 @@ export function ModelViewer({
               <span
                 key={l.key}
                 style={{ left: l.x, top: l.y }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold text-white shadow ${
+                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold shadow ${
                   l.rooms.length > 1 ? "rounded border border-white py-0.5" : "rounded-full"
-                } ${l.urgent ? "bg-red-600" : "bg-orange-600"}`}
+                } ${l.urgent ? "bg-red-600 text-white" : l.done ? "bg-emerald-600 text-white" : "bg-yellow-400 text-slate-900"}`}
               >
                 {l.rooms.length > 1 ? `${l.rooms.length}곳 · ${l.n}장` : l.n}
               </span>
@@ -425,7 +438,7 @@ export function ModelViewer({
                   className="flex min-h-11 items-center justify-between gap-2 rounded px-2 text-left hover:bg-slate-100"
                 >
                   <span className="truncate">{item.level}</span>
-                  <span className="font-semibold text-orange-600">{item.n}장</span>
+                  <span className="font-semibold text-amber-700">{item.n}장</span>
                 </button>
               ))}
             </div>
@@ -470,7 +483,7 @@ export function ModelViewer({
                       <li key={key}>
                         <button type="button" onClick={() => focus(b, r)} className="flex w-full justify-between px-3 py-2 text-left hover:bg-slate-50">
                           <span>{info ? `${b}동 ${info.level} ${info.unit ? `${info.unit}호 ` : ""}${info.name}` : `${b}동 ${r}`}</span>
-                          <span className="font-semibold text-orange-600">{n}</span>
+                          <span className={`font-semibold ${toneText(urgent.has(key), done.has(key))}`}>{n}</span>
                         </button>
                       </li>
                     );

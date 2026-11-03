@@ -28,6 +28,14 @@ export function countByRoom(photos: PhotoStat[], f: ViewFilter) {
 export const urgentRooms = (photos: PhotoStat[], f: ViewFilter) =>
   new Set(photos.filter((p) => p.u && p.s === "open" && matches(p, f)).map((p) => roomKey(p.b, p.r)));
 
+/** 조치가 끝난 것으로 보여줄 방 — 조치 완료만 볼 때 전부, 아니면 보이는 사진이 모두 조치 완료인 방 (초록, D-42) */
+export function doneRooms(photos: PhotoStat[], f: ViewFilter) {
+  const counted = countByRoom(photos, f);
+  if (f.status === "resolved") return new Set(counted.keys());
+  const open = countByRoom(photos, { ...f, status: "open" });
+  return new Set([...counted.keys()].filter((k) => !open.has(k)));
+}
+
 /** 옆 패널의 사진 화면이 크게 보기를 열고 닫을 때 3D 보기에 보내는 알림. 열리면 패널을 넓힌다 (D-43) */
 export const VIEWER_MESSAGE = "bimphoto:viewer";
 
