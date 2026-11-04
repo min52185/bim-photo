@@ -5,7 +5,7 @@ export default function GlobalError({ retry }: { retry: () => void }) {
   return (
     <html lang="ko">
       <body style={{ margin: 0, fontFamily: "sans-serif", background: "#eceeea", color: "#171a18" }}>
-        <title>문제가 생겼습니다 · BIM 현장사진</title>
+        <title>문제가 생겼습니다 · 빔스타그램</title>
         <main style={{ maxWidth: 360, margin: "20vh auto", padding: 24, background: "#fff", borderTop: "4px solid #14532d" }}>
           <h1 style={{ fontSize: 22, margin: "0 0 12px" }}>문제가 생겼습니다</h1>
           <p style={{ margin: "0 0 20px", lineHeight: 1.6 }}>

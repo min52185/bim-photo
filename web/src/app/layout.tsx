@@ -12,7 +12,7 @@ const plex = IBM_Plex_Sans_KR({
 });
 
 export const metadata: Metadata = {
-  title: { default: "BIM 현장사진", template: "%s · BIM 현장사진" },
+  title: { default: "빔스타그램", template: "%s · 빔스타그램" },
   description: "현장에서 QR을 찍고 올린 사진이 BIM 모델의 그 공간에 붙는 서비스",
 };
 

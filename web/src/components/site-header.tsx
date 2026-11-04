@@ -21,7 +21,7 @@ export function SiteHeader() {
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
         <Link href="/" className="flex items-center gap-2 font-semibold">
           <LogoMark />
-          BIM 현장사진
+          빔스타그램
         </Link>
         <Suspense fallback={<span className="h-5 w-24" />}>
           <UserMenu />
