@@ -107,11 +107,10 @@ Revit 모델(.rvt)은 수정하지 않습니다. 애드인은 모델에서 프�
 
 ### 배포
 
-- `main`에 올라간 커밋은 Vercel이 https://bim-photo.vercel.app 으로 **자동 배포**합니다 (2 ~ 3분). 다른 브랜치는 미리보기 배포만 만듭니다
-- 이 저장소는 개인 계정(min52185)의 비공개 저장소입니다. Vercel 무료 등급은 GitHub **조직** 저장소의 구성원 커밋만 막고, 개인 계정 저장소에 초대받은 구성원(Collaborator)의 커밋은 배포합니다 ([Vercel 문서](https://vercel.com/docs/deployments/git#deploying-private-git-repositories))
-- **커밋 이메일은 자기 GitHub 계정에 인증된 이메일**이어야 합니다. 다르면 Vercel이 작성자를 알아보지 못해 배포가 막힐 수 있습니다. `git config user.email`로 보고, GitHub → Settings → Emails의 주소나 noreply 주소(`…@users.noreply.github.com`)로 맞춥니다
-- `main`에 올리면 바로 실제 사이트에 나갑니다. 웹을 바꿨으면 `web`에서 `npm run build`가 통과하는지 보고 올립니다
-- 배포가 실패하거나 막히면 GitHub 커밋 옆에 ✗가 뜹니다. Vercel 기록은 저장소 관리자만 볼 수 있으니 알려 주세요
+- `main`에 올라간 커밋은 Vercel이 https://bim-photo.vercel.app 으로 **자동 배포**합니다 (2 ~ 3분)
+- **조원은 브랜치에 올리고 PR을 엽니다.** Vercel 무료 등급은 비공개 저장소에서 Vercel 계정 주인(min52185)이 아닌 사람의 커밋을 배포하지 않습니다 (`Git author … must have access to the project on Vercel`). 그래서 조원 브랜치에는 미리보기 주소가 없고, 조원이 `main`에 직접 올려도 배포되지 않습니다
+- 저장소 관리자가 PR을 **Create a merge commit**으로 합치면 합친 커밋의 작성자가 관리자라 배포됩니다. Squash · Rebase로 합치면 커밋 작성자가 조원으로 남아 배포가 막힙니다
+- PR을 열기 전에 웹을 바꿨으면 `web`에서 `npm run build`가 통과하는지 봅니다. 로그인 뒤 화면을 확인하지 못했으면 PR 설명에 적어 둡니다
 
 ---
 
