@@ -105,6 +105,14 @@ Revit 모델(.rvt)은 수정하지 않습니다. 애드인은 모델에서 프�
   ```
 - **시연용 세분화 복사본**: 6단계에서 만들고, 필요한 조원에게 따로 전달합니다 (결정 D-21)
 
+### 배포
+
+- `main`에 올라간 커밋은 Vercel이 https://bim-photo.vercel.app 으로 **자동 배포**합니다 (2 ~ 3분). 다른 브랜치는 미리보기 배포만 만듭니다
+- 이 저장소는 개인 계정(min52185)의 비공개 저장소입니다. Vercel 무료 등급은 GitHub **조직** 저장소의 구성원 커밋만 막고, 개인 계정 저장소에 초대받은 구성원(Collaborator)의 커밋은 배포합니다 ([Vercel 문서](https://vercel.com/docs/deployments/git#deploying-private-git-repositories))
+- **커밋 이메일은 자기 GitHub 계정에 인증된 이메일**이어야 합니다. 다르면 Vercel이 작성자를 알아보지 못해 배포가 막힐 수 있습니다. `git config user.email`로 보고, GitHub → Settings → Emails의 주소나 noreply 주소(`…@users.noreply.github.com`)로 맞춥니다
+- `main`에 올리면 바로 실제 사이트에 나갑니다. 웹을 바꿨으면 `web`에서 `npm run build`가 통과하는지 보고 올립니다
+- 배포가 실패하거나 막히면 GitHub 커밋 옆에 ✗가 뜹니다. Vercel 기록은 저장소 관리자만 볼 수 있으니 알려 주세요
+
 ---
 
 ## 규칙
