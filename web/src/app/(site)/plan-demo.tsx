@@ -134,7 +134,7 @@ function PhotoCounts({ rooms }: { rooms: DemoRoom[] }) {
   );
 }
 
-/** 사진에 합성되는 보드판과 같은 칸 · 같은 색 */
+/** 사진에 합성되는 보드판과 같은 칸 (색과 모양은 사이트 디자인에 맞춘다) */
 export function BoardTable({ room }: { room: DemoRoom }) {
   const board = room.board;
   const rows: [string, string][] = [
@@ -147,18 +147,23 @@ export function BoardTable({ room }: { room: DemoRoom }) {
     ["작성자", board?.author ?? ""],
   ];
   return (
-    <table aria-live="polite" className="w-full border-collapse border-2 border-brand bg-white text-sm">
-      <caption className="sr-only">{room.location} 보드판</caption>
-      <tbody>
-        {rows.map(([key, value]) => (
-          <tr key={key} className="h-9">
-            <th scope="row" className="w-16 border border-brand bg-brand px-2 text-left font-medium text-white">
-              {key}
-            </th>
-            <td className="border border-brand px-2.5 py-1 tabular-nums text-slate-900">{value}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="overflow-hidden rounded-2xl bg-white shadow-card ring-1 ring-slate-200/70">
+      <table aria-live="polite" className="w-full border-separate border-spacing-0 text-sm">
+        <caption className="sr-only">{room.location} 보드판</caption>
+        <tbody className="[&>tr:last-child>*]:border-b-0">
+          {rows.map(([key, value]) => (
+            <tr key={key} className="h-10">
+              <th
+                scope="row"
+                className="w-20 border-b border-white bg-brand-soft px-4 text-left text-xs font-semibold text-brand"
+              >
+                {key}
+              </th>
+              <td className="border-b border-slate-100 px-4 py-1.5 tabular-nums text-slate-900">{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
