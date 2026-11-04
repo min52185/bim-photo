@@ -2,7 +2,7 @@
 <!-- 빌드할 때 Assembly 칸을 실제 DLL 경로로 채워 Revit 애드인 폴더에 저장한다 (BimPhoto.csproj) -->
 <RevitAddIns>
   <AddIn Type="Application">
-    <Name>BIM 현장사진</Name>
+    <Name>빔스타그램</Name>
     <Assembly>{ASSEMBLY_PATH}</Assembly>
     <AddInId>47F4AC79-AB58-421A-88AF-712A6CDD63BC</AddInId>
     <FullClassName>BimPhoto.App</FullClassName>

@@ -18,7 +18,7 @@ internal static class PrepApplier
     public static PrepReport Apply(Application app, Document doc, PrepPlan plan)
     {
         var report = new PrepReport { SiteCode = plan.SiteCode, BuildingCode = plan.BuildingCode };
-        using var group = new TransactionGroup(doc, "BIM 현장사진 — 모델 준비");
+        using var group = new TransactionGroup(doc, "빔스타그램 — 모델 준비");
         group.Start();
         try
         {

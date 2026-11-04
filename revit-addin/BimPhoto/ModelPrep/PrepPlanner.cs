@@ -154,7 +154,7 @@ internal static class PrepPlanner
 
         var clock = Stopwatch.StartNew();
         var log = plan.Log;
-        log.Add($"BIM 현장사진 — 모델 준비 분석 기록   {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        log.Add($"빔스타그램 — 모델 준비 분석 기록   {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         log.Add($"모델: {doc.PathName}");
         log.Add($"프로젝트 번호 '{plan.CurrentSiteCode}', 건물 이름 '{plan.CurrentBuildingCode}'");
         log.Add($"Room에 없는 공유 매개변수: {(plan.MissingParams.Count == 0 ? "없음" : string.Join(", ", plan.MissingParams))}");
@@ -619,7 +619,7 @@ internal static class PrepPlanner
         log.Add("");
         log.Add($"[층 {level.Name} · 공정 {phase.Name}] 세대 {units.Count}개");
 
-        using var trial = new Transaction(doc, "BIM 현장사진 — 분석 (되돌림)");
+        using var trial = new Transaction(doc, "빔스타그램 — 분석 (되돌림)");
         WarningCollector.Attach(trial, new WarningCollector());
         trial.Start();
         try

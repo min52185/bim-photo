@@ -8,7 +8,16 @@
 
   <DockPanel Margin="12">
 
-    <TextBlock DockPanel.Dock="Top" Text="BIM 현장사진" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+    <!-- 로고 · 이름 · 색은 사이트 위쪽 줄과 같게 — 평면 안의 방 하나 (결정 D-44) -->
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+      <Viewbox Width="20" Height="20" Margin="0,0,6,0" VerticalAlignment="Center">
+        <Canvas Width="20" Height="20">
+          <Path Data="M1,1 H19 V19 H1 Z M1,12 H12 V1" Stroke="#2F62E6" StrokeThickness="1.5" />
+          <Rectangle Canvas.Left="12.75" Canvas.Top="12.75" Width="5.5" Height="5.5" Fill="#F5B301" />
+        </Canvas>
+      </Viewbox>
+      <TextBlock Text="빔스타그램" FontSize="16" FontWeight="Bold" Foreground="#2F62E6" VerticalAlignment="Center" />
+    </StackPanel>
 
     <Button DockPanel.Dock="Top" x:Name="PickButton" Content="위치 찍기"
             HorizontalAlignment="Left" Padding="10,4" Margin="0,0,0,12"
@@ -16,14 +25,14 @@
             Click="OnPickClick" />
 
     <!-- 선택한 방 -->
-    <Border DockPanel.Dock="Top" BorderBrush="#DDDDDD" BorderThickness="1" CornerRadius="6" Padding="12">
+    <Border DockPanel.Dock="Top" BorderBrush="#E2E6EF" BorderThickness="1" CornerRadius="12" Padding="12">
       <StackPanel>
         <TextBlock Text="선택한 방" Foreground="#666666" />
         <TextBlock x:Name="RoomNumberText" Text="—" FontSize="28" FontWeight="Bold" />
         <TextBlock x:Name="RoomNameText" Text="모델에서 방이나 벽 · 바닥 · 문을 클릭하세요" FontSize="14" TextWrapping="Wrap" />
         <!-- 현장 › 동 › 층 › 호 (데이터 형식 1장) -->
         <TextBlock x:Name="PathText" Foreground="#666666" TextWrapping="Wrap" />
-        <TextBlock x:Name="SourceText" Foreground="#2563EB" Margin="0,8,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="SourceText" Foreground="#2F62E6" Margin="0,8,0,0" TextWrapping="Wrap" />
         <TextBlock x:Name="OthersText" Foreground="#666666" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
@@ -39,7 +48,7 @@
     </DockPanel>
 
     <!-- 사진 화면 (웹, 결정 D-24). 웹 3D 보기의 옆 패널과 같은 화면 -->
-    <Border BorderBrush="#EEEEEE" BorderThickness="1" CornerRadius="6" Margin="0,12,0,0" MinHeight="240">
+    <Border BorderBrush="#E2E6EF" BorderThickness="1" CornerRadius="12" Margin="0,12,0,0" MinHeight="240">
       <Grid>
         <!-- Collapsed로 두면 창이 안 만들어져 준비가 끝나지 않을 수 있어 Hidden -->
         <wv2:WebView2 x:Name="Web" Visibility="Hidden" />

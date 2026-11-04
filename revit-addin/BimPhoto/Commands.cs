@@ -21,7 +21,7 @@ namespace BimPhoto;
 [Transaction(TransactionMode.Manual)]
 public class PrepareModelCommand : IExternalCommand
 {
-    // Revit이 창 제목 앞에 애드인 이름("BIM 현장사진")을 붙이므로 여기엔 명령 이름만
+    // Revit이 창 제목 앞에 애드인 이름("빔스타그램")을 붙이므로 여기엔 명령 이름만
     private const string Title = "모델 준비";
 
     public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
