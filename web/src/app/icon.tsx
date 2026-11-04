@@ -18,7 +18,7 @@ export function Mark({ size: s }: { size: number }) {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        background: "#14532d",
+        background: "#2f62e6",
         color: "white",
         fontSize: s * 0.3,
         fontWeight: 800,

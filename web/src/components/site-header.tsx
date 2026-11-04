@@ -17,11 +17,11 @@ function LogoMark() {
 /** 모든 화면 위쪽 줄. 로그인 정보는 요청 때 읽으므로 Suspense 안에서 따로 채운다 (Cache Components) */
 export function SiteHeader() {
   return (
-    <header className="on-brand bg-brand text-white print:hidden">
+    <header className="bg-white text-slate-900 shadow-[0_1px_0_var(--color-slate-200)] print:hidden">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
-        <Link href="/" className="flex items-center gap-2 font-semibold">
+        <Link href="/" className="flex items-center gap-2 text-lg font-bold text-brand">
           <LogoMark />
-          BIM 현장사진
+          빔스타그램
         </Link>
         <Suspense fallback={<span className="h-5 w-24" />}>
           <UserMenu />
@@ -36,10 +36,10 @@ async function UserMenu() {
   if (!user) {
     return (
       <nav className="flex items-center gap-5 text-sm">
-        <Link href="/pricing" className="text-white/80 hover:text-white">
+        <Link href="/pricing" className="text-slate-600 hover:text-brand">
           요금제
         </Link>
-        <Link href="/login" className="text-white/80 hover:text-white">
+        <Link href="/login" className="rounded-full bg-brand-soft px-4 py-1.5 font-medium text-brand hover:bg-brand hover:text-white">
           로그인
         </Link>
       </nav>
@@ -47,10 +47,10 @@ async function UserMenu() {
   }
   return (
     <nav className="flex items-center gap-5 text-sm">
-      <Link href="/sites" className="text-white/80 hover:text-white">
+      <Link href="/sites" className="text-slate-600 hover:text-brand">
         내 현장
       </Link>
-      <span className="hidden text-white/80 sm:inline">{user.name}</span>
+      <span className="hidden text-slate-600 sm:inline">{user.name}</span>
       <LogoutButton />
     </nav>
   );
