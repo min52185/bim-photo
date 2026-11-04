@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { LiveRefresh } from "@/components/live-refresh";
 import { requireUser } from "@/lib/auth";
 import { readAll } from "@/lib/read-all";
 import { categoriesFor } from "@/lib/roles";
@@ -90,15 +91,19 @@ async function ViewScreen({ siteCode }: { siteCode: string }) {
   }));
 
   return (
-    <ModelViewer
-      siteCode={site.code}
-      siteName={site.name}
-      urn={model.aps_urn}
-      defaultBuilding={model.default_building_code}
-      photos={stats}
-      rooms={rooms}
-      categories={categoriesFor(role)}
-    />
+    <>
+      {/* 사진이 바뀌면 숫자 · 색 · 공간 목록을 새로고침 없이 고친다. 3D 화면 각도와 고른 방은 그대로 (D-45) */}
+      <LiveRefresh siteId={site.id} />
+      <ModelViewer
+        siteCode={site.code}
+        siteName={site.name}
+        urn={model.aps_urn}
+        defaultBuilding={model.default_building_code}
+        photos={stats}
+        rooms={rooms}
+        categories={categoriesFor(role)}
+      />
+    </>
   );
 }
 

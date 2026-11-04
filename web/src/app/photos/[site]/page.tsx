@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { LiveRefresh } from "@/components/live-refresh";
 import { SiteHeader } from "@/components/site-header";
 import { requireUser } from "@/lib/auth";
 import { loadPhotoScreen, SCOPE_LABEL, type PhotoScreen as Screen, type Scope } from "@/lib/photos";
@@ -55,6 +56,8 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
       <main className={`mx-auto flex w-full flex-1 flex-col gap-4 ${embed ? "p-3" : "max-w-6xl px-4 py-6"}`}>
         {screen.kind === "ok" ? (
           <>
+            {/* 새 사진 · 조치 완료 · 고치기 · 취소를 새로고침 없이 받는다 (D-45) */}
+            <LiveRefresh siteId={screen.site.id} />
             <Breadcrumb screen={screen} hrefFor={hrefFor} />
             {/* 방을 눌러 들어오면 넓혀 보기, 아니면 찾기 줄로 좁힌다 */}
             {screen.space && (
