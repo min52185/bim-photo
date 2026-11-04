@@ -101,7 +101,8 @@ public sealed class PrepPlan
 ///   4. 위생기구 · 가구로 공간의 단서를 모으고, 이름을 추정한다 (UnitLayout)
 ///   5. 시험을 모두 되돌리고, 같은 구조 세대를 타입으로 묶어 미리보기로 보여준다. 분석 기록 파일도 남긴다
 ///
-/// 어느 세대 소속도 아닌 영역(코어의 PD · 계단 등)은 안의 문자 · 내용물로 이름을 찾아 따로 보여준다 (결정 D-31)
+/// 어느 세대 소속도 아닌 영역(코어의 PD · 계단 등)은 안의 문자 · 내용물로 이름을 찾아 따로 보여준다 (결정 D-31).
+/// 다른 레벨의 Room이 이미 덮고 있는 자리와, 같은 층의 다른 레벨에서 이미 찾은 자리는 뺀다 (StackedLevels)
 ///
 /// 전체 검사는 Room의 이름과 번호를 바꾸지 않고 호 · 공간종류만 채운다. 안을 나눌 수 있는 세대는 꺼 둔 타입으로 보여주고,
 /// 사람이 켠 타입만 나눈다 (결정 D-39)
@@ -163,6 +164,8 @@ internal static class PrepPlanner
         var usedNumbers = new FilteredElementCollector(doc)
             .OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
             .OfType<Room>().Select(r => r.Number).ToHashSet();
+        // Room 없는 공간으로 넣은 자리 — 가까운 레벨에서 같은 자리가 또 잡히면 한 번만 넣는다 (결정 D-31)
+        var placedEmpty = new List<(double Z, List<List<PlanPoint>> Loops)>();
 
         if (emptyOnly is not null)
         {
@@ -172,7 +175,7 @@ internal static class PrepPlanner
                 try
                 {
                     SplitResult split = TrialSplit(doc, level, phase, [], log);
-                    AddEmptyRows(plan, split, level.Name, usedNumbers);
+                    AddEmptyRows(plan, split, level, usedNumbers, placedEmpty);
                     plan.Notices.AddRange(split.Notices);
                 }
                 catch (Exception ex)
@@ -212,8 +215,8 @@ internal static class PrepPlanner
                         analyses.Add(UnitAnalysis.Of(unit, found));
                 plan.Notices.AddRange(split.Notices);
                 AddUndecidedRows(plan, split, first.Level?.Name ?? "");
-                if (auto)
-                    AddEmptyRows(plan, split, first.Level?.Name ?? "", usedNumbers);
+                if (auto && first.Level is { } floor)
+                    AddEmptyRows(plan, split, floor, usedNumbers, placedEmpty);
                 else if (split.Empty.Count > 0)
                     plan.Notices.Add($"{first.Level?.Name}: 고른 세대와 이어지지 않은 빈 영역 {split.Empty.Count}개는 건드리지 않습니다");
             }
@@ -532,19 +535,32 @@ internal static class PrepPlanner
         }
     }
 
-    /// <summary>Room 없는 공간 — 이름을 찾으면 켜 두고, 못 찾으면 꺼 둔다 (결정 D-31)</summary>
-    private static void AddEmptyRows(PrepPlan plan, SplitResult split, string level, HashSet<string> used)
+    /// <summary>
+    /// Room 없는 공간 — 아는 문자나 내용물로 이름을 찾으면 켜 두고, 나머지는 꺼 둔다 (결정 D-31).
+    /// 가까운 레벨(같은 층의 다른 레벨)에서 이미 넣은 자리는 다시 넣지 않는다
+    /// </summary>
+    private static void AddEmptyRows(
+        PrepPlan plan, SplitResult split, Level level, HashSet<string> used, List<(double Z, List<List<PlanPoint>> Loops)> placed)
     {
+        double z = level.ProjectElevation;
+        int twins = 0;
         foreach (var (space, texts) in split.Empty)
         {
+            if (placed.Any(p => StackedLevels.Near(p.Z, z) && PlanGeometry.Contains(p.Loops, space.Point.U, space.Point.V)))
+            {
+                twins++;
+                continue;
+            }
+            placed.Add((z, space.Loops));
+
             EmptySpaceNames.Guess? guess = EmptySpaceNames.Of(texts, space.Flags, space.AreaFt2 * SqFtToM2);
             var row = new PrepRow
             {
-                Apply = guess is not null,
+                Apply = guess?.Sure == true,
                 Kind = "Room 없는 공간",
-                Level = level,
+                Level = level.Name,
                 CurrentNumber = "—",
-                NewNumber = EmptySpaceNames.Number(level, guess?.Key ?? "공간", used),
+                NewNumber = EmptySpaceNames.Number(level.Name, guess?.Key ?? "공간", used),
                 Name = guess?.Name ?? "",
                 SpaceType = guess?.SpaceType ?? "기타",
                 AreaM2 = space.AreaFt2 * SqFtToM2,
@@ -556,6 +572,8 @@ internal static class PrepPlanner
             plan.Rows.Add(row);
             plan.EmptySpaces.Add(row);
         }
+        if (twins > 0)
+            plan.Notices.Add($"{level.Name}: 가까운 다른 레벨에서 이미 찾은 자리 {twins}개는 Room 없는 공간에서 뺐습니다");
     }
 
     /// <summary>Room이 가장 많은 공정. Room이 없으면 마지막 공정</summary>
@@ -654,8 +672,21 @@ internal static class PrepPlanner
             if (turnedOn.Count > 0)
                 doc.Regenerate();
 
+            // 다른 레벨의 Room — 빈 영역이 이미 그 안이면 Room 없는 공간이 아니다 (결정 D-31). 시험 Room을 넣기 전에 본다
+            double floorZ = level.ProjectElevation;
+            var others = AllRooms(doc)
+                .Where(r => r.LevelId != level.Id && PhaseOf(r).Value == phase.Id.Value)
+                .Select(r => (Room: r, Box: r.get_BoundingBox(null)))
+                .Where(o => o.Box is not null)
+                .ToList();
+            Room? CoveredBy(UV p) => others.FirstOrDefault(o =>
+                p.U >= o.Box.Min.X && p.U <= o.Box.Max.X && p.V >= o.Box.Min.Y && p.V <= o.Box.Max.Y
+                && StackedLevels.ProbeZ(floorZ, o.Box.Min.Z, o.Box.Max.Z) is double z
+                && o.Room.IsPointInRoom(new XYZ(p.U, p.V, z))).Room;
+
             // 3. 빈 영역마다 시험 Room
             var trialRooms = new Dictionary<long, (Room Room, UV Point, double Area)>();
+            var covered = new Dictionary<long, Room>();
             int skipped = 0;
             foreach (PlanCircuit c in doc.get_PlanTopology(level, phase).Circuits)
             {
@@ -665,9 +696,12 @@ internal static class PrepPlanner
                 try
                 {
                     UV point = c.GetPointInside();
+                    Room? cover = CoveredBy(point);
                     r = doc.Create.NewRoom(phase);
                     doc.Create.NewRoom(r, c);
                     trialRooms[r.Id.Value] = (r, point, c.Area);
+                    if (cover is not null)
+                        covered[r.Id.Value] = cover;
                 }
                 catch (Autodesk.Revit.Exceptions.ApplicationException)
                 {
@@ -803,11 +837,22 @@ internal static class PrepPlanner
             foreach (var (id, reached) in owned.Undecided)
                 result.Undecided.Add((SpaceOf(id), reached.Select(u => $"{unitById[u].Number}호").ToList()));
 
-            // 어느 세대 소속도 아닌 영역 — 안에 있는 문자와 함께 넘긴다 (결정 D-31)
+            // 어느 세대 소속도 아닌 영역 — 안에 있는 문자와 함께 넘긴다 (결정 D-31). 다른 레벨 Room이 덮고 있는 곳은 뺀다
             var notes = TextsOn(doc, level);
+            int coveredCount = 0;
             foreach (long id in owned.Ignored)
+            {
+                if (covered.TryGetValue(id, out Room? cover))
+                {
+                    coveredCount++;
+                    log.Add($"  시험#{id}: 다른 레벨의 Room{cover.Number}({cover.Level?.Name}) 안이라 뺌");
+                    continue;
+                }
                 result.Empty.Add((SpaceOf(id), notes.Where(t => PlanGeometry.Contains(regionLoops[id], t.X, t.Y)).Select(t => t.Text).ToList()));
-            log.Add($"  이 층 분석 {clock.Elapsed.TotalSeconds:0.0}초 — 위치로 {inside.Count}개, 소속 미정 {owned.Undecided.Count}개, 건드리지 않음 {owned.Ignored.Count}개");
+            }
+            if (coveredCount > 0)
+                result.Notices.Add($"{level.Name}: 다른 레벨의 Room이 이미 있는 자리 {coveredCount}개는 Room 없는 공간에서 뺐습니다 (같은 계단실 · 아래층이 뚫린 곳)");
+            log.Add($"  이 층 분석 {clock.Elapsed.TotalSeconds:0.0}초 — 위치로 {inside.Count}개, 소속 미정 {owned.Undecided.Count}개, 건드리지 않음 {owned.Ignored.Count}개 (다른 레벨 Room 안 {coveredCount}개)");
             return result;
         }
         finally

@@ -97,6 +97,15 @@ internal static class PrepApplier
     {
         var circuits = new Dictionary<(long, long), List<PlanCircuit>>();
 
+        // 새 Room 높이의 기준 — 층마다 기존 Room이 가장 많이 쓰는 높이 설정. 새 Room을 만들기 전에 정해 둔다
+        var levelSamples = PrepPlanner.AllRooms(doc)
+            .Where(r => r.UpperLimit is not null)
+            .GroupBy(r => r.LevelId.Value)
+            .ToDictionary(g => g.Key, g => g
+                .GroupBy(r => (r.UpperLimit.Id.Value, Math.Round(r.LimitOffset, 3), Math.Round(r.BaseOffset, 3)))
+                .OrderByDescending(h => h.Count())
+                .First().First());
+
         // 새 공간에도 이름표를 붙인다 — 원래 세대 Room에 이름표가 있던 뷰에, 같은 이름표 유형으로
         var tagViews = new FilteredElementCollector(doc)
             .OfCategory(BuiltInCategory.OST_RoomTags).WhereElementIsNotElementType()
@@ -110,6 +119,13 @@ internal static class PrepApplier
             {
                 bool isNew = row.RoomId is null;
                 Room room = isNew ? CreateRoom(doc, row, circuits) : (Room)doc.GetElement(row.RoomId);
+                if (isNew)
+                {
+                    Room? sample = row.UnitRoomId is { } unitId
+                        ? doc.GetElement(unitId) as Room
+                        : levelSamples.GetValueOrDefault(row.LevelId.Value);
+                    MatchHeight(room, sample);
+                }
 
                 if (room.Number != row.NewNumber)
                     room.Number = row.NewNumber;
@@ -128,6 +144,25 @@ internal static class PrepApplier
             {
                 report.Failed.Add($"{row.NewNumber} {row.Name}: {ex.Message}");
             }
+        }
+    }
+
+    /// <summary>
+    /// 새 Room의 높이를 이웃과 맞춘다 — 세대에서 나뉜 공간은 그 세대 Room, Room 없는 공간은 그 층 Room들을 따른다.
+    /// API로 만든 Room은 기본 높이라 위층 Room과 겹칠 수 있다 ("룸 체적이 겹칩니다"). 못 바꾸면 기본 높이로 둔다
+    /// </summary>
+    private static void MatchHeight(Room room, Room? sample)
+    {
+        if (sample is null || sample.Id == room.Id || sample.UpperLimit is null)
+            return;
+        try
+        {
+            room.UpperLimit = sample.UpperLimit;
+            room.LimitOffset = sample.LimitOffset;
+            room.BaseOffset = sample.BaseOffset;
+        }
+        catch (Autodesk.Revit.Exceptions.ApplicationException)
+        {
         }
     }
 
@@ -229,8 +264,8 @@ internal sealed class PrepReport
         if (Warnings.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine($"Revit 경고 {Warnings.Count}건 (처음 5건):");
-            foreach (string w in Warnings.Distinct().Take(5)) sb.AppendLine($"  - {w}");
+            sb.AppendLine($"Revit 경고 {Warnings.Count}건 (처음 10건):");
+            foreach (string w in Warnings.Distinct().Take(10)) sb.AppendLine($"  - {w}");
         }
         return sb.ToString();
     }
@@ -243,11 +278,16 @@ internal sealed class WarningCollector : IFailuresPreprocessor
 
     public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
     {
+        Document doc = accessor.GetDocument();
         foreach (FailureMessageAccessor f in accessor.GetFailureMessages())
         {
             if (f.GetSeverity() != FailureSeverity.Warning)
                 continue;
-            Messages.Add(f.GetDescriptionText());
+            // 어느 Room의 경고인지 번호를 붙인다 — 결과 창에서 바로 찾아갈 수 있게
+            List<string> rooms = f.GetFailingElementIds().Concat(f.GetAdditionalElementIds())
+                .Select(id => doc.GetElement(id)).OfType<Room>()
+                .Select(r => r.Number).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToList();
+            Messages.Add(rooms.Count > 0 ? $"{f.GetDescriptionText()} ({string.Join(", ", rooms)})" : f.GetDescriptionText());
             accessor.DeleteWarning(f);
         }
         return FailureProcessingResult.Continue;

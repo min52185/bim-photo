@@ -130,7 +130,7 @@
         <DockPanel Margin="4">
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
             <TextBlock VerticalAlignment="Center" Foreground="#555555"
-                       Text="벽으로 닫혔는데 Room이 없는 곳입니다. 이름을 찾은 곳만 켜 두었습니다. 나머지는 이름을 적고 켜세요   " />
+                       Text="벽으로 닫혔는데 Room이 없는 곳입니다. PD · EPS 같은 글자나 계단 · 변기 같은 내용물로 찾은 곳만 켜 두었습니다. 다른 레벨의 Room이 이미 있는 자리는 뺐습니다. 나머지는 이름을 적고 켜세요   " />
             <Button Content="선택한 줄 켜기" Padding="8,2" Tag="on" Click="OnToggleEmpty" />
             <Button Content="선택한 줄 끄기" Padding="8,2" Margin="6,0,0,0" Tag="off" Click="OnToggleEmpty" />
           </StackPanel>

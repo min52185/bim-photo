@@ -159,10 +159,39 @@ public static class RoomNames
     }
 }
 
-/// <summary>Room 없는 공간의 이름과 번호 (결정 D-31). 영역 안의 문자 → 내용물 순서로 찾고, 모르면 null</summary>
+/// <summary>
+/// 위아래로 겹치는 자리 (결정 D-31). 다른 레벨의 Room이 이미 덮고 있는 빈 영역은 Room 없는 공간이 아니다.
+/// 한 층에 레벨이 여러 개인 모델(L1 - Block 35 · 37 · 43)은 같은 계단실이 레벨마다 빈 영역으로 잡히고,
+/// 층고가 높은 아래층 공간의 위쪽(Open to below)도 빈 영역으로 잡힌다. 그대로 만들면 "룸 체적이 겹칩니다" 경고가 난다
+/// </summary>
+public static class StackedLevels
+{
+    public const double NearFt = 4.0;   // 이보다 가까운 레벨은 같은 층의 다른 레벨이다 (약 1.2m)
+    private const double ProbeLiftFt = 1.0;
+
+    public static bool Near(double levelZ, double otherZ) => Math.Abs(levelZ - otherZ) <= NearFt;
+
+    /// <summary>
+    /// 다른 레벨 Room이 이 층 자리를 덮는지 볼 높이(ft). 아래에서 올라온 Room은 이 층 바닥 조금 위,
+    /// 가까운 위 레벨의 Room은 그 Room 바닥 조금 위에서 본다. 진짜 위층이거나 이 층까지 오지 않으면 null
+    /// </summary>
+    public static double? ProbeZ(double levelZ, double roomBaseZ, double roomTopZ)
+    {
+        double z = roomBaseZ <= levelZ + ProbeLiftFt ? levelZ + ProbeLiftFt
+                 : roomBaseZ - levelZ <= NearFt ? roomBaseZ + ProbeLiftFt
+                 : double.NaN;
+        return double.IsNaN(z) || z >= roomTopZ ? null : z;
+    }
+}
+
+/// <summary>
+/// Room 없는 공간의 이름과 번호 (결정 D-31). 영역 안의 아는 문자 → 내용물 → 모르는 문자 순서로 찾고, 모르면 null.
+/// 모르는 문자는 도면 메모(Polished Concrete · Baby Changing Table 등)일 때가 많아 꺼 둔다 (Sure = false)
+/// </summary>
 public static class EmptySpaceNames
 {
-    public sealed record Guess(string Name, string SpaceType, string Key, string Note);
+    /// <param name="Sure">미리보기에서 처음부터 켤지. 아는 문자나 내용물로 찾았을 때만</param>
+    public sealed record Guess(string Name, string SpaceType, string Key, string Note, bool Sure = true);
 
     private const int MaxNameLength = 20;
     private const double MaxContentsAreaM2 = 100;   // 이보다 넓으면 계단 하나가 지나가도 계단실이 아니다
@@ -171,12 +200,20 @@ public static class EmptySpaceNames
     private static readonly Regex NotAName =
         new("^[\\d\\s.,+\\-±'\"]*(ALC|BL|B|블럭|블록|UP|DN)?$", RegexOptions.IgnoreCase);
 
+    // 아래층이 뚫린 곳의 표시. 바닥이 없어 공간이 아니다
+    private static readonly Regex OpenBelow =
+        new("open\\s*to\\s*(below|above)|\\bvoid\\b|보이드|상부\\s*오픈|하부\\s*오픈|^오픈$|뚫림", RegexOptions.IgnoreCase);
+
     public static Guess? Of(IEnumerable<string> texts, SpaceFlags flags, double areaM2 = 0)
     {
         var names = texts.Select(t => t.Trim()).Where(t => t.Length is > 0 and <= MaxNameLength && !NotAName.IsMatch(t)).ToList();
+        if (names.FirstOrDefault(OpenBelow.IsMatch) is { } open)
+            return new Guess("", "기타", "공간", $"도면에 \"{open}\" 표시 — 아래층이 뚫린 곳이라 공간이 아닙니다", Sure: false);
         return names.Select(Known).FirstOrDefault(g => g is not null)
-            ?? (names.Count > 0 ? new Guess(names[0], "기타", names[0], "도면 문자로 찾음 — 공간종류를 확인하세요") : null)
-            ?? (areaM2 <= MaxContentsAreaM2 ? ByContents(flags) : null);
+            ?? (areaM2 <= MaxContentsAreaM2 ? ByContents(flags) : null)
+            ?? (names.Count > 0
+                ? new Guess(names[0], "기타", names[0], $"도면 문자 \"{names[0]}\"만 찾음 — 공간 이름이면 공간종류를 고르고 켜세요", Sure: false)
+                : null);
     }
 
     // 뜻을 아는 글자. 약자는 점과 공백을 빼고 본다 (P.D → PD)
