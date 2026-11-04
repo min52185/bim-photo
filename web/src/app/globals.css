@@ -1,39 +1,50 @@
 @import "tailwindcss";
 
 /*
- * 디자인 재료는 현장에서 가져온다
- *   보드판 초록(brand) — 사진에 합성되는 보드판과 같은 색 (src/lib/board.ts)
- *   콘크리트 · 먹(slate) — 파란 기가 없는 회색. slate 를 여기서 바꿔 모든 화면에 함께 적용한다
- *   안전 노랑(signal) — 고른 방처럼 지금 보고 있는 곳에만 쓴다
- *   모서리는 작게 — 도면과 보드판처럼 반듯하게
+ * 포털 첫 화면 같은 밝고 둥근 느낌
+ *   brand — 파란 포인트색. 버튼 · 칩 · 강조에 쓴다 (사진에 합성되는 보드판 초록은 src/lib/board.ts 에 따로 있다)
+ *   concrete · slate — 파란 기가 살짝 도는 밝은 회색. 흰 카드가 떠 보이도록 바탕을 연하게 깐다
+ *   signal — 고른 방처럼 지금 보고 있는 곳에만 쓴다
+ *   모서리는 크게, 그림자는 얕게
  */
 @theme {
   --font-sans: var(--font-plex), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR",
     system-ui, sans-serif;
 
-  --color-brand: #14532d;
-  --color-brand-soft: #dcebe1;
+  --color-brand: #2f62e6;
+  --color-brand-soft: #e8efff;
   --color-signal: #f5b301;
-  --color-concrete: #eceeea;
+  --color-concrete: #f3f5fa;
 
-  --color-slate-50: #f6f7f4;
-  --color-slate-100: #eceeea;
-  --color-slate-200: #dcdfd9;
-  --color-slate-300: #c3c8c1;
-  --color-slate-400: #989f98;
-  --color-slate-500: #626a63;
-  --color-slate-600: #505852;
-  --color-slate-700: #3b433e;
-  --color-slate-800: #29302c;
-  --color-slate-900: #18211e;
+  --color-slate-50: #f8f9fc;
+  --color-slate-100: #f1f3f8;
+  --color-slate-200: #e2e6ef;
+  --color-slate-300: #cdd3e0;
+  --color-slate-400: #9ba3b6;
+  --color-slate-500: #667086;
+  --color-slate-600: #4f586c;
+  --color-slate-700: #3a4254;
+  --color-slate-800: #272d3b;
+  --color-slate-900: #1c202b;
 
-  --radius-lg: 0.25rem;
-  --radius-xl: 0.375rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  --shadow-card: 0 1px 2px rgb(28 32 43 / 0.04), 0 4px 16px rgb(28 32 43 / 0.06);
 }
 
 body {
   @apply bg-white text-slate-900 antialiased;
   word-break: keep-all;
+}
+
+/* 파랑 → 분홍 → 노랑으로 이어지는 테두리 (검색창 같은 포인트용) */
+.gradient-ring {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(90deg, #3b82f6, #a855f7 45%, #ec4899 70%, #f5b301) border-box;
 }
 
 ::selection {

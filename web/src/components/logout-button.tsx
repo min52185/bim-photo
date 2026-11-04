@@ -16,7 +16,7 @@ export function LogoutButton() {
   }
 
   return (
-    <button type="button" onClick={logout} disabled={pending} className="text-white/80 hover:text-white">
+    <button type="button" onClick={logout} disabled={pending} className="text-slate-600 hover:text-brand">
       {pending ? "나가는 중…" : "로그아웃"}
     </button>
   );
