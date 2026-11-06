@@ -57,7 +57,7 @@ export function SignupForm() {
       <button type="submit" disabled={pending} className={buttonClass}>
         {pending ? "가입 중…" : "가입하고 시작하기"}
       </button>
-      <p className="text-xs text-slate-500">무료 등급 · 결제 정보는 받지 않습니다</p>
+      <p className="text-xs text-slate-500">무료 체험으로 시작 · 결제 정보는 받지 않습니다</p>
     </form>
   );
 }
