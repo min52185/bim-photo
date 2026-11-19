@@ -14,7 +14,7 @@
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "fflate": "0.8.3",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -30,7 +30,7 @@
     "@types/three": "0.186.0",
     "@types/web-push": "3.6.4",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "server-only": "^0.0.1",
     "tailwindcss": "^4",
     "typescript": "^5"

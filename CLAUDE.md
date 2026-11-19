@@ -12,7 +12,7 @@
 - 결정과 이유: `docs/decisions.md`
 - 진행 상황: `docs/roadmap.md`
 
-**설계 · 서버 SQL(`supabase/migrations/002_v2.sql`) · 애드인(`revit-addin/`) 모두 v2**입니다. 애드인은 roadmap 8단계에서 바꿨습니다. v1은 방 번호 하나로 구분했고, v2는 현장 › 동 › 층 › 호 › 공간으로 구분합니다. 애드인 패널은 13단계에서 실제 사이트의 사진 화면에 연결합니다.
+**설계 · 서버 SQL(`supabase/migrations/002_v2.sql`) · 애드인(`revit-addin/`) 모두 v2**입니다. 애드인은 roadmap 8단계에서 바꿨습니다. v1은 방 번호 하나로 구분했고, v2는 현장 › 동 › 층 › 호 › 공간으로 구분합니다. 애드인 패널은 13단계에서 배포된 사이트의 사진 화면에 연결했습니다.
 
 - SQL을 고치면 실제 PostgreSQL로 검증하고 나서 사용자에게 SQL Editor 실행을 안내합니다. `001_init.sql`은 기록용이라 수정하지 않습니다
 - 연결 테스트는 `TEST` 현장에서만 합니다. 시연 현장 `SNOWDON`에 테스트 데이터를 쓰지 않습니다
