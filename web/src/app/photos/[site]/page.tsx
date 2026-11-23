@@ -8,6 +8,7 @@ import { loadPhotoScreen, SCOPE_LABEL, type PhotoScreen as Screen, type Scope } 
 import { categoriesFor } from "@/lib/roles";
 import { FindBar } from "./find-bar";
 import { PhotoBrowser } from "./photo-browser";
+import { SwitchAccount } from "./switch-account";
 
 export const metadata: Metadata = { title: "사진" };
 
@@ -91,7 +92,7 @@ async function PhotoScreen({ params, searchParams }: Pick<PageProps<"/photos/[si
             )}
           </>
         ) : (
-          <NotFound screen={screen} />
+          <NotFound screen={screen} email={user.email} nextPath={hrefFor(scope)} />
         )}
       </main>
     </>
@@ -128,8 +129,11 @@ function Breadcrumb({ screen, hrefFor }: { screen: Ok; hrefFor: (s: Scope) => st
   );
 }
 
-/** 찾지 못한 이유 (데이터 형식 12장). 다른 현장이 있는지는 알려주지 않는다 (D-26) */
-function NotFound({ screen }: { screen: Exclude<Screen, Ok> }) {
+/**
+ * 찾지 못한 이유 (데이터 형식 12장). 다른 현장이 있는지는 알려주지 않는다 (D-26).
+ * 현장을 못 찾으면 지금 계정과 [다른 계정으로 로그인]을 보여준다 — 패널에 다른 계정이 남아 있을 때 (P-17)
+ */
+function NotFound({ screen, email, nextPath }: { screen: Exclude<Screen, Ok>; email: string; nextPath: string }) {
   const message =
     screen.kind === "no-site"
       ? `등록되지 않았거나 볼 권한이 없는 현장입니다 (${screen.siteCode})`
@@ -140,7 +144,10 @@ function NotFound({ screen }: { screen: Exclude<Screen, Ok> }) {
     <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
       <p>{message}</p>
       {screen.kind === "no-site" && (
-        <p className="mt-2 text-amber-800">다른 계정으로 로그인했거나, 그 현장의 구성원이 아닐 수 있습니다.</p>
+        <>
+          <p className="mt-2 text-amber-800">다른 계정으로 로그인했거나, 그 현장의 구성원이 아닐 수 있습니다.</p>
+          <SwitchAccount email={email} nextPath={nextPath} />
+        </>
       )}
     </div>
   );
