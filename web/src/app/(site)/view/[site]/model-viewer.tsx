@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
 import { byLevel, GROUP_WIDTH, groupBadges, type Badge, type BadgeGroup } from "@/lib/badge-groups";
+import { listenTaps } from "@/lib/taps";
 import type { Category } from "@/lib/categories";
 import { countByRoom, doneRooms, photosUrl, roomKey, urgentRooms, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
@@ -234,13 +235,14 @@ export function ModelViewer({
     };
   }, [modelRooms, counts, urgent, done, roomInfo, onFloor]);
 
-  // ---------- 숫자 위에 마우스 — 누를 수 있다는 표시 (PC) ----------
+  // ---------- 숫자 위에 마우스 — 누를 수 있다는 표시 (PC) · 손가락을 대면 같은 표시 (폰) ----------
   // 숫자는 화면 돌리기를 막지 않도록 그림처럼 얹혀 있어, 마우스 위치로 가까운 숫자를 찾는다.
   // 뷰어가 캔버스에 직접 회전 커서를 지정하므로, 숫자 위에서만 손가락으로 바꾸고 벗어나면 되돌린다
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     let viewerCursor: string | null = null;
+    let clearTimer: number | undefined;
     const restore = () => {
       const canvas = viewerRef.current?.canvas;
       if (canvas && viewerCursor !== null && canvas.style.cursor === "pointer") canvas.style.cursor = viewerCursor;
@@ -260,26 +262,47 @@ export function ModelViewer({
       restore();
       setHovered("");
     };
+    // 폰에는 마우스가 없다. 숫자에 손가락을 대는 동안 커지고, 떼면 잠깐 뒤 돌아온다
+    const onTouchStart = (e: TouchEvent) => {
+      window.clearTimeout(clearTimer);
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || !t) return setHovered("");
+      const rect = el.getBoundingClientRect();
+      setHovered(badgeAt(labelsRef.current, t.clientX - rect.left, t.clientY - rect.top)?.key ?? "");
+    };
+    const onTouchEnd = () => {
+      window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => setHovered(""), 300);
+    };
+    const touch = { capture: true, passive: true } as const;
     el.addEventListener("mousemove", onMove);
     el.addEventListener("mouseleave", onLeave);
+    el.addEventListener("touchstart", onTouchStart, touch);
+    el.addEventListener("touchend", onTouchEnd, touch);
+    el.addEventListener("touchcancel", onTouchEnd, touch);
     return () => {
+      window.clearTimeout(clearTimer);
       el.removeEventListener("mousemove", onMove);
       el.removeEventListener("mouseleave", onLeave);
+      el.removeEventListener("touchstart", onTouchStart, touch);
+      el.removeEventListener("touchend", onTouchEnd, touch);
+      el.removeEventListener("touchcancel", onTouchEnd, touch);
     };
   }, []);
 
   // ---------- 방 누르기 (V-03) — 숨긴 방은 누른 지점이 들어 있는 방(가장 작은 것)으로 찾는다 ----------
+  // PC는 click, 폰은 손가락 "톡"(listenTaps)으로 받는다. 뷰어가 폰의 터치를 막아 click 이 오지 않기 때문이다 (D-34 보완)
   useEffect(() => {
     const el = box.current;
     const v = viewerRef.current;
     if (!el || !v || modelRooms.length === 0) return;
     const byDbId = new Map(modelRooms.map((m) => [m.dbId, m]));
-    const onClick = (e: MouseEvent) => {
+    const pickAt = (target: EventTarget | null, clientX: number, clientY: number) => {
       // 도구 막대 · 층 목록 같은 뷰어 위 버튼을 누른 것은 방 찾기가 아니다
-      if ((e.target as HTMLElement).closest(".adsk-toolbar, button")) return;
+      if (target instanceof Element && target.closest(".adsk-toolbar, button")) return;
       const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
       const pick = (b: string, r: string) => {
         setHintState((h) => ({ ...h, text: "" }));
         setPicked({ b, r });
@@ -328,8 +351,21 @@ export function ModelViewer({
       }
       pick(room.b, room.r);
     };
+    // 터치로 이미 처리했는데 브라우저가 click 을 또 보내면(안드로이드 등) 두 번 처리하지 않는다
+    let lastTap = -Infinity;
+    const onClick = (e: MouseEvent) => {
+      if (performance.now() - lastTap < 800) return;
+      pickAt(e.target, e.clientX, e.clientY);
+    };
+    const stopTaps = listenTaps(el, (target, clientX, clientY) => {
+      lastTap = performance.now();
+      pickAt(target, clientX, clientY);
+    });
     el.addEventListener("click", onClick);
-    return () => el.removeEventListener("click", onClick);
+    return () => {
+      stopTaps();
+      el.removeEventListener("click", onClick);
+    };
   }, [modelRooms, floors, floorName, onFloor, setHint]);
 
   function pickFloor(i: number | null) {
@@ -537,8 +573,16 @@ const PANEL = "flex min-h-[50vh] w-full flex-col border-t border-slate-200 md:mi
 
 /** 사진 화면을 띄운 옆 패널. 그 안에서 사진을 크게 보면 3D 화면 전체를 덮도록 넓힌다 (D-43) */
 function PhotoPanel({ url, title, onBack }: { url: string; title: string; onBack: () => void }) {
+  const panel = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [wide, setWide] = useState(false);
+
+  // 폰에서는 사진 패널이 3D 아래에 있어 방을 눌러도 사진이 화면 밖이다. 패널이 보이게 내린다
+  useEffect(() => {
+    if (!window.matchMedia(PHONE_SCREEN).matches) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panel.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
+  }, []);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -550,7 +594,7 @@ function PhotoPanel({ url, title, onBack }: { url: string; title: string; onBack
   }, []);
 
   return (
-    <aside className={wide ? "absolute inset-0 z-30 flex flex-col bg-white" : PANEL}>
+    <aside ref={panel} className={wide ? "absolute inset-0 z-30 flex flex-col bg-white" : PANEL}>
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-500">
         <span className="truncate">{title}</span>
         <button type="button" onClick={onBack} className="shrink-0 underline">
