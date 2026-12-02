@@ -19,9 +19,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const BUCKET = "photos";
 const CODE_RULE = /^[A-HJKMNP-Z2-9]{8}$/;          // 무작위 8자, 0 O 1 I L 제외
-const CATEGORIES = ["시공", "안전", "품질", "감리"];
+const CATEGORIES = ["시공", "안전", "품질", "설비", "감리"];
 // 고정 순서로 만든 조합 이름 15개 (데이터 형식 5장)
-const CATEGORY_KEYS = Array.from({ length: 15 }, (_, i) => CATEGORIES.filter((_c, bit) => (i + 1) & (1 << bit)).join(","));
+const CATEGORY_KEYS = Array.from({ length: 31 }, (_, i) => CATEGORIES.filter((_c, bit) => (i + 1) & (1 << bit)).join(","));
 
 // ---------- 설정 ----------
 function loadEnv() {

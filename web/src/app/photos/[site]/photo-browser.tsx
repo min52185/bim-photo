@@ -8,6 +8,7 @@ import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type
 import type { Photo } from "@/lib/photos";
 import { createClient } from "@/lib/supabase/client";
 import { VIEWER_MESSAGE } from "@/lib/view-filter";
+import { workFullLabel, workLabel } from "@/lib/work-types";
 import { PhotoActions, type Me } from "./photo-actions";
 
 /** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
@@ -400,7 +401,7 @@ function PhotoGrid({
                 selected?.has(p.id) ? "ring-4 ring-brand" : ""
               }`}
             >
-              <Image src={p.thumbUrl} alt={`${p.workType} ${p.note ?? ""}`} fill unoptimized sizes="200px" className="object-cover" />
+              <Image src={p.thumbUrl} alt={`${workLabel({ name: p.workType, detail: p.workDetail })} ${p.note ?? ""}`} fill unoptimized sizes="200px" className="object-cover" />
               {selected && (
                 <span
                   aria-hidden
@@ -424,7 +425,7 @@ function PhotoGrid({
                   {c}
                 </span>
               ))}
-              <span className="text-xs text-slate-500">{p.workType}</span>
+              <span className="text-xs text-slate-500">{workLabel({ name: p.workType, detail: p.workDetail })}</span>
             </span>
             {showSpace && <span className="truncate text-xs font-medium">{spaceLabel(p)}</span>}
             {p.note && <span className="line-clamp-2 text-xs text-slate-700">{p.note}</span>}
@@ -494,7 +495,7 @@ function Viewer({
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-semibold">
             {photo.isUrgent && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-xs">긴급</span>}
-            {photo.categoryKey} · {photo.workType} · {STATUS_LABEL[photo.status]}
+            {photo.categoryKey} · {workFullLabel({ tech: photo.workTech, name: photo.workType, detail: photo.workDetail })} · {STATUS_LABEL[photo.status]}
           </span>
           <span className="text-white/80">
             {photo.buildingName} {spaceLabel(photo)} · {dateText.format(new Date(photo.takenAt))} · {photo.uploaderName}

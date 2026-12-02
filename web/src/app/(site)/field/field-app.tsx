@@ -17,6 +17,8 @@ import {
 } from "@/lib/field-location";
 import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
+import { EMPTY_WORK, loadWorkRows, workColumns, workLabel, type WorkPick, type WorkRow } from "@/lib/work-types";
+import { WorkTypePicker } from "@/components/work-type-picker";
 import { QrScanner } from "./qr-scanner";
 
 export type FieldSite = { id: string; code: string; name: string; role: Role };
@@ -53,8 +55,6 @@ const subscribeTick = (cb: () => void) => {
 };
 const tick = () => Math.floor(Date.now() / 15_000) * 15_000;
 
-const WORK_DIRECT = "__direct__";
-
 /** 현장 웹 (W-02 ~ W-15). 화면 위에 현장 · 위치를 크게, 아래로 촬영 → 분류 · 공종 · 메모 → 올리기 */
 export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string }) {
   // 현장 결정 (W-02): 하나면 자동, 여럿이면 고른 것을 기억
@@ -74,9 +74,9 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   const [chosen, setChosen] = useState<Category[]>([]);
   const [urgentOn, setUrgentOn] = useState(false);
   const [alert, setAlert] = useState<{ ok: boolean; text: string } | null>(null);
-  const [workTypes, setWorkTypes] = useState<string[]>([]);
-  const [work, setWork] = useState("");
-  const [workDirect, setWorkDirect] = useState(false);
+  const [workRows, setWorkRows] = useState<WorkRow[] | null>(null);
+  const [recentWork, setRecentWork] = useState<WorkPick[]>([]);
+  const [work, setWork] = useState<WorkPick>(EMPTY_WORK);
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [phase, setPhase] = useState<"idle" | "uploading" | "error">("idle");
@@ -99,19 +99,13 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
     notify();
   }
 
-  // 현장 공종 목록 (W-09) — 최근 쓴 것이 위에
+  // 현장 공종 목록 (W-09, D-48) — 기술 › 공종 › 세부공종. 최근 쓴 것은 바로 누르는 단추로
   useEffect(() => {
     if (!site) return;
-    createClient()
-      .from("work_types")
-      .select("name")
-      .eq("site_id", site.id)
-      .order("sort_order")
-      .then(({ data }) => {
-        const list = (data ?? []).map((w) => w.name as string);
-        const recent = loadRecentWork(site.id);
-        setWorkTypes([...recent.filter((w) => list.includes(w)), ...list.filter((w) => !recent.includes(w))]);
-      });
+    loadWorkRows(createClient(), site.id).then((rows) => {
+      setWorkRows(rows);
+      setRecentWork(loadRecentWork(site.id));
+    });
   }, [site]);
 
   const board: Board | null = useMemo(
@@ -121,7 +115,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             siteName: site.name,
             location: location.label,
             categories: inOrder(cats).join(" · ") || "(분류를 고르세요)",
-            workType: work || "(공종을 고르세요)",
+            workType: work.name.trim() ? workLabel({ name: work.name.trim(), detail: work.detail }) : "(공종을 고르세요)",
             note,
             takenAt: shot.takenAt,
             author,
@@ -179,7 +173,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
     setShot({ file, takenAt: new Date() }); // 촬영 시각 — 폰 시계 (W-11)
   }
 
-  const ready = Boolean(site && location && shot && cats.length > 0 && work.trim());
+  const ready = Boolean(site && location && shot && cats.length > 0 && work.name.trim());
 
   async function upload() {
     if (!site || !location || !shot || !board) return;
@@ -221,9 +215,10 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         is_construction: cats.includes("시공"),
         is_safety: cats.includes("안전"),
         is_quality: cats.includes("품질"),
+        is_facility: cats.includes("설비"),
         is_supervision: cats.includes("감리"),
         is_urgent: urgent,
-        work_type: work.trim(),
+        ...workColumns(work),
         note: note.trim() || null,
         original_path: path("original"),
         display_path: path("display"),
@@ -232,7 +227,8 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
       if (error && error.code !== "23505") throw new Error(error.message); // 23505: 다시 시도 중 이미 저장됨
 
       // 연속 촬영 (W-15) — 위치 · 분류 · 공종은 그대로, 사진 · 메모만 비운다
-      rememberWork(site.id, work.trim());
+      rememberWork(site.id, { ...work, name: work.name.trim() });
+      setRecentWork(loadRecentWork(site.id));
       setDone((n) => n + 1);
       setToast(`올렸습니다 — ${location.label}`);
       setTimeout(() => setToast(""), 3000);
@@ -340,13 +336,13 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             </button>
           )}
 
-          {/* 분류 (W-08) — 여러 개, 최소 1개, 항상 시공 → 안전 → 품질 → 감리. 감리 회원은 감리로 고정 */}
+          {/* 분류 (W-08) — 여러 개, 최소 1개, 항상 시공 → 안전 → 품질 → 설비 → 감리. 감리 회원은 감리로 고정 */}
           <div>
             <p className="mb-1.5 text-sm font-semibold">분류</p>
             {supervisor ? (
               <p className="rounded-xl bg-brand-soft px-3 py-3 font-semibold text-brand">감리 사진으로 올립니다</p>
             ) : (
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-5 gap-1.5">
                 {categories.map((c) => {
                   const on = cats.includes(c);
                   return (
@@ -355,7 +351,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
                       type="button"
                       aria-pressed={on}
                       onClick={() => setChosen(on ? chosen.filter((x) => x !== c) : [...chosen, c])}
-                      className={`rounded-xl border-2 py-3 text-lg font-bold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
+                      className={`rounded-xl border-2 py-3 text-base font-bold ${on ? "border-brand bg-brand text-white" : "border-slate-300"}`}
                     >
                       {c}
                     </button>
@@ -383,40 +379,21 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
                 <span className="font-bold text-red-700">긴급</span>
                 {urgentTeams.length > 0
                   ? ` — ${urgentTeams.join(" · ")}팀과 관리자에게 바로 알립니다`
-                  : " — 시공 · 안전 · 품질 중 하나를 고르면 쓸 수 있습니다"}
+                  : " — 시공 · 안전 · 품질 · 설비 중 하나를 고르면 쓸 수 있습니다"}
               </span>
             </label>
           )}
 
-          {/* 공종 (W-09) — 목록에서 고르거나 직접. 비울 수 없다 */}
+          {/* 공종 (W-09, D-48) — 기술 › 공종 › 세부공종을 고르거나 공종을 직접. 공종은 비울 수 없다 */}
           <div>
             <p className="mb-1.5 text-sm font-semibold">공종</p>
-            <select
-              value={workDirect ? WORK_DIRECT : work}
-              onChange={(e) => {
-                const v = e.target.value;
-                setWorkDirect(v === WORK_DIRECT);
-                setWork(v === WORK_DIRECT ? "" : v);
-              }}
-              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
-            >
-              <option value="">공종을 고르세요</option>
-              {workTypes.map((w) => (
-                <option key={w} value={w}>
-                  {w}
-                </option>
-              ))}
-              <option value={WORK_DIRECT}>직접 입력…</option>
-            </select>
-            {workDirect && (
-              <input
-                value={work}
-                onChange={(e) => setWork(e.target.value)}
-                maxLength={30}
-                placeholder="공종 직접 입력"
-                className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
-              />
-            )}
+            <WorkTypePicker
+              rows={workRows}
+              value={work}
+              onChange={setWork}
+              recent={recentWork}
+              fieldClass="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+            />
           </div>
 
           {/* 메모 (W-10) — 비워도 됨 */}
@@ -468,7 +445,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             <p className="text-sm text-slate-500">이 위치에 올립니다</p>
             <p className="mt-1 text-xl font-bold">📍 {location.label}</p>
             <p className="mt-2 text-sm text-slate-600">
-              {inOrder(cats).join(" · ")} · {work}
+              {inOrder(cats).join(" · ")} · {workLabel(work)}
               {note && ` · ${note}`}
             </p>
             {cats.includes("감리") && !supervisor && (

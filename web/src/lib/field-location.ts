@@ -2,6 +2,7 @@
 // QR로 정한 위치를 이 폰(브라우저)에 저장하고 30분 동안 쓴다. 서버에는 사진을 올릴 때만 보낸다
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sameWork, type WorkPick } from "./work-types";
 
 export type FieldLocation = {
   siteId: string;
@@ -39,11 +40,14 @@ export const saveLocation = (l: FieldLocation | null) => write(LOCATION_KEY, l);
 export const loadSiteId = () => read<string>(SITE_KEY);
 export const saveSiteId = (id: string) => write(SITE_KEY, id);
 
-/** 최근 쓴 공종 — 위에 오게 (W-09). 현장마다 따로 */
-export const loadRecentWork = (siteId: string) => read<Record<string, string[]>>(RECENT_KEY)?.[siteId] ?? [];
-export function rememberWork(siteId: string, work: string) {
-  const all = read<Record<string, string[]>>(RECENT_KEY) ?? {};
-  all[siteId] = [work, ...(all[siteId] ?? []).filter((w) => w !== work)].slice(0, 5);
+/** 최근 쓴 공종 — 바로 누를 수 있게 (W-09). 현장마다 따로. 예전에 글자로 저장한 값은 공종만 있는 값으로 읽는다 */
+type StoredWork = string | WorkPick;
+const toPick = (w: StoredWork): WorkPick => (typeof w === "string" ? { tech: "", name: w, detail: "" } : w);
+export const loadRecentWork = (siteId: string): WorkPick[] =>
+  (read<Record<string, StoredWork[]>>(RECENT_KEY)?.[siteId] ?? []).map(toPick);
+export function rememberWork(siteId: string, work: WorkPick) {
+  const all = read<Record<string, StoredWork[]>>(RECENT_KEY) ?? {};
+  all[siteId] = [work, ...(all[siteId] ?? []).map(toPick).filter((w) => !sameWork(w, work))].slice(0, 5);
   write(RECENT_KEY, all);
 }
 

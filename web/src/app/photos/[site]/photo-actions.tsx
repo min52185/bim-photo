@@ -8,6 +8,8 @@ import { locationLabel } from "@/lib/field-location";
 import type { Photo } from "@/lib/photos";
 import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
+import { loadWorkRows, workColumns, workFullLabel, workLabel, type WorkPick, type WorkRow } from "@/lib/work-types";
+import { WorkTypePicker } from "@/components/work-type-picker";
 
 export type Me = { id: string; name: string; role: Role };
 
@@ -116,23 +118,22 @@ const Card = ({ children }: { children: React.ReactNode }) => (
 /** 분류 · 공종 · 메모 고치기. 원본으로 보드판을 다시 그려 새 파일로 올린다. 위치 · 시각 · 작성자는 그대로 (D-36) */
 function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; siteName: string; onDone: () => void }) {
   const [cats, setCats] = useState(photo.categoryKey.split(",") as Category[]);
-  const [work, setWork] = useState(photo.workType);
+  const [work, setWork] = useState<WorkPick>({
+    tech: photo.workTech ?? "",
+    name: photo.workType,
+    detail: photo.workDetail ?? "",
+  });
   const [note, setNote] = useState(photo.note ?? "");
-  const [workTypes, setWorkTypes] = useState<string[]>([]);
+  const [workRows, setWorkRows] = useState<WorkRow[] | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    createClient()
-      .from("work_types")
-      .select("name")
-      .eq("site_id", photo.siteId)
-      .order("sort_order")
-      .then(({ data }) => setWorkTypes((data ?? []).map((w) => w.name as string)));
+    loadWorkRows(createClient(), photo.siteId).then(setWorkRows);
   }, [photo.siteId]);
 
   const fixed = me.role === "supervisor";
-  const ready = cats.length > 0 && work.trim() !== "";
+  const ready = cats.length > 0 && work.name.trim() !== "";
 
   async function save() {
     setError("");
@@ -145,7 +146,7 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
         siteName,
         location: locationLabel(photo.buildingName, { level: photo.level, unit: photo.unit, name: photo.spaceName }),
         categories: inOrder(cats).join(" · "),
-        workType: work.trim(),
+        workType: workLabel({ name: work.name.trim(), detail: work.detail }),
         note: note.trim(),
         takenAt: new Date(photo.takenAt),
         author: photo.uploaderName,
@@ -168,7 +169,10 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
         p_is_safety: cats.includes("안전"),
         p_is_quality: cats.includes("품질"),
         p_is_supervision: cats.includes("감리"),
-        p_work_type: work.trim(),
+        p_is_facility: cats.includes("설비"),
+        p_work_tech: workColumns(work).work_tech,
+        p_work_type: workColumns(work).work_type,
+        p_work_detail: workColumns(work).work_detail,
         p_note: note.trim(),
         p_display_path: path("display"),
         p_thumb_path: path("thumb"),
@@ -203,15 +207,10 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
           })}
         </div>
       )}
-      <label className="flex flex-col gap-1 text-sm font-semibold">
+      <div className="flex flex-col gap-1 text-sm font-semibold">
         공종
-        <input list="photo-work-types" value={work} maxLength={30} onChange={(e) => setWork(e.target.value)} className={field} />
-        <datalist id="photo-work-types">
-          {workTypes.map((w) => (
-            <option key={w} value={w} />
-          ))}
-        </datalist>
-      </label>
+        <WorkTypePicker rows={workRows} value={work} onChange={setWork} fieldClass={`${field} font-normal`} />
+      </div>
       <label className="flex flex-col gap-1 text-sm font-semibold">
         메모
         <textarea value={note} maxLength={200} rows={2} onChange={(e) => setNote(e.target.value)} className={field} />
@@ -273,14 +272,25 @@ function CancelPanel({ photo, onDone }: { photo: Photo; onDone: () => void }) {
   );
 }
 
+type EditValues = {
+  category?: string;
+  work_tech?: string | null;
+  work_type?: string;
+  work_detail?: string | null;
+  note?: string | null;
+};
+
 type Edit = {
   id: string;
   action: "edit" | "cancel" | "resolve" | "reopen";
   editor_name: string;
-  before: { category?: string; work_type?: string; note?: string | null } | null;
-  after: { category?: string; work_type?: string; note?: string | null } | null;
+  before: EditValues | null;
+  after: EditValues | null;
   created_at: string;
 };
+
+// 예전 이력에는 기술 · 세부공종이 없다
+const workOf = (v: EditValues | null) => workFullLabel({ tech: v?.work_tech, name: v?.work_type ?? "", detail: v?.work_detail });
 
 /** 고친 내용을 사람이 읽는 말로 */
 function describe(e: Edit) {
@@ -288,7 +298,7 @@ function describe(e: Edit) {
   if (e.action === "reopen") return "조치 전으로";
   const changes = [
     e.before?.category !== e.after?.category && `분류 ${e.before?.category} → ${e.after?.category}`,
-    e.before?.work_type !== e.after?.work_type && `공종 ${e.before?.work_type} → ${e.after?.work_type}`,
+    workOf(e.before) !== workOf(e.after) && `공종 ${workOf(e.before)} → ${workOf(e.after)}`,
     e.before?.note !== e.after?.note && `메모 "${e.before?.note ?? ""}" → "${e.after?.note ?? ""}"`,
   ].filter(Boolean);
   return changes.join(", ") || "내용 변경 없음";

@@ -2,7 +2,7 @@
 -- demo.sql — 시연 · 테스트 데이터 (v2)
 --
 -- 먼저 할 것
---   1. migrations/002_v2.sql 실행
+--   1. migrations/002_v2.sql ~ 008_work_type_levels.sql 차례로 실행
 --   2. 대시보드 Authentication → Users → Add user 로 테스트 계정 3개 만들기
 --      kmn@bimphoto.test (관리자) / sjko@bimphoto.test (작성자) / smkang@bimphoto.test (다른 현장)
 --      ("Auto Confirm User" 체크, 비밀번호는 직접 정해서 .env.local 에만 적기)
@@ -23,16 +23,10 @@ insert into public.sites (code, name) values
 on conflict (code) do update set name = excluded.name;
 
 
--- ---------- 공종 기본 목록 (현장에서 바꿔도 됨) ----------
-insert into public.work_types (site_id, name, sort_order)
-select s.id, w.name, w.ord
+-- ---------- 공종 기본 목록: 기술 › 공종 › 세부공종 201줄 (migrations/008, 결정 D-48) ----------
+select public.add_default_work_types(s.id)
 from public.sites s
-cross join (values
-  ('안전시설', 1), ('가설', 2), ('토공', 3), ('철근', 4), ('거푸집', 5), ('콘크리트', 6),
-  ('조적', 7), ('방수', 8), ('창호', 9), ('마감', 10), ('설비', 11), ('전기', 12)
-) as w(name, ord)
-where s.code in ('SNOWDON', 'TEST', 'OTHER')
-on conflict (site_id, name) do update set sort_order = excluded.sort_order;
+where s.code in ('SNOWDON', 'TEST', 'OTHER');
 
 
 -- ---------- 테스트 계정의 이름과 소속 (계정이 있을 때만 연결) ----------
@@ -93,7 +87,8 @@ where s.code in ('TEST', 'OTHER')
 -- ---------- 확인 ----------
 select
   (select count(*) from public.sites where code in ('SNOWDON', 'TEST', 'OTHER'))   as 현장_3,
-  (select count(*) from public.work_types)                                          as 공종_36,
+  (select count(*) from public.work_types w join public.sites s on s.id = w.site_id
+     where s.code in ('SNOWDON', 'TEST', 'OTHER'))                                  as 공종_603,
   (select count(*) from auth.users
      where lower(email) in ('kmn@bimphoto.test', 'sjko@bimphoto.test',
                             'smkang@bimphoto.test'))                                as 테스트계정_3,

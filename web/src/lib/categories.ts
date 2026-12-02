@@ -1,16 +1,16 @@
-// 문제 분류 (데이터 형식 5장, 결정 D-18 · D-33 · D-35). 사진 화면 · 현장 웹 · 3D 보기가 같이 쓴다
+// 문제 분류 (데이터 형식 5장, 결정 D-18 · D-33 · D-35 · D-49). 사진 화면 · 현장 웹 · 3D 보기가 같이 쓴다
 
-export const SINGLE_CATEGORIES = ["시공", "안전", "품질", "감리"] as const;
+export const SINGLE_CATEGORIES = ["시공", "안전", "품질", "설비", "감리"] as const;
 
 export type Category = (typeof SINGLE_CATEGORIES)[number];
 export type Tab = "전체" | Category;
 
-/** 긴급 알림을 받는 팀이 있는 분류 (D-38). 감리는 팀이 아니다 */
-export const TEAMS = ["시공", "안전", "품질"] as const satisfies readonly Category[];
+/** 긴급 알림을 받는 팀이 있는 분류 (D-38, D-49). 감리는 팀이 아니다 */
+export const TEAMS = ["시공", "안전", "품질", "설비"] as const satisfies readonly Category[];
 
 const categoriesIn = (key: string) => key.split(",");
 
-/** 항상 시공 → 안전 → 품질 → 감리 순서로 */
+/** 항상 시공 → 안전 → 품질 → 설비 → 감리 순서로 */
 export const inOrder = (picked: readonly Category[]) => SINGLE_CATEGORIES.filter((c) => picked.includes(c));
 
 /** 주소의 cat 값이 탭 이름인지 (데이터 형식 12장). 아니면 전체 */

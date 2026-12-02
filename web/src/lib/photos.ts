@@ -27,7 +27,9 @@ export type Photo = {
   spaceName: string;
   spaceType: string | null;
   categoryKey: string;
-  workType: string;
+  workTech: string | null; // 기술 (D-48). 예전 사진 · 직접 입력한 공종은 비어 있음
+  workType: string; // 공종
+  workDetail: string | null; // 세부공종. 고르지 않았으면 비어 있음
   note: string | null;
   status: "open" | "resolved";
   takenAt: string;
@@ -158,7 +160,7 @@ export async function loadPhotoScreen(
   let photos = supabase
     .from("photo_list")
     .select(
-      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_type, note, status, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
+      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_tech, work_type, work_detail, note, status, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
     )
     .eq("site_code", site.code);
   if (scope !== "site" && building) photos = photos.eq("building_code", building.code);
@@ -227,7 +229,9 @@ export async function loadPhotoScreen(
       spaceName: p.space_name,
       spaceType: p.space_type,
       categoryKey: p.category_key,
+      workTech: p.work_tech,
       workType: p.work_type,
+      workDetail: p.work_detail,
       note: p.note,
       status: p.status,
       takenAt: p.taken_at,

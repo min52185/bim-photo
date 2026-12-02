@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import webpush from "web-push";
 import { locationLabel } from "@/lib/field-location";
 import { createClient } from "@/lib/supabase/server";
+import { workLabel } from "@/lib/work-types";
 
 // 긴급 사진 알림 보내기 (W-18, 데이터 형식 18장, 결정 D-38).
 // 올린 사람의 로그인으로 받는 사람을 읽는다. 누가 받는지 · 한 번만 보내는지는 서버 함수가 정한다
@@ -20,7 +21,7 @@ export async function POST(_request: Request, { params }: RouteContext<"/api/pho
 
   const { data: photo } = await supabase
     .from("photo_list")
-    .select("site_code, building_code, building_name, level, unit, room_number, space_name, category_key, work_type, note")
+    .select("site_code, building_code, building_name, level, unit, room_number, space_name, category_key, work_type, work_detail, note")
     .eq("id", id)
     .maybeSingle();
   if (!photo) return NextResponse.json({ error: "사진을 찾을 수 없습니다" }, { status: 404 });
@@ -45,7 +46,7 @@ export async function POST(_request: Request, { params }: RouteContext<"/api/pho
   })}`;
   const payload = JSON.stringify({
     title: `긴급 · ${photo.category_key.replaceAll(",", " · ")}`,
-    body: [place, photo.work_type, photo.note].filter(Boolean).join(" · "),
+    body: [place, workLabel({ name: photo.work_type, detail: photo.work_detail }), photo.note].filter(Boolean).join(" · "),
     tag: id,
     url,
   });

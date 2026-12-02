@@ -4,7 +4,7 @@
 export type Board = {
   siteName: string; // 공사명
   location: string; // 위치
-  categories: string; // 구분 — "시공 · 안전" (항상 시공 → 안전 → 품질)
+  categories: string; // 구분 — "시공 · 안전" (항상 시공 → 안전 → 품질 → 설비 → 감리)
   workType: string; // 공종
   note: string; // 내용
   takenAt: Date; // 일시
