@@ -59,6 +59,18 @@ export async function renderWithBoard(img: HTMLImageElement, maxSide: number, bo
   );
 }
 
+/** 긴 변을 maxSide 로 줄인 JPEG (보드판 없음). AI 에게 보여 줄 사진용 */
+export async function renderPlain(img: HTMLImageElement, maxSide: number): Promise<Blob> {
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("사진을 만들지 못했습니다"))), "image/jpeg", 0.8),
+  );
+}
+
 /** 왼쪽 아래 표 모양 보드판 — 공사명 · 위치 · 구분 · 공종 · 내용 · 일시 · 작성자 (데이터 형식 4장) */
 function drawBoard(ctx: CanvasRenderingContext2D, w: number, h: number, b: Board) {
   const rows: [string, string][] = [

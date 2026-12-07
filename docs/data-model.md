@@ -8,7 +8,7 @@
 >
 > 감리 회원 · 팀 · 사진 고치기 · 취소 · 조치 완료 · 긴급 알림(결정 D-35 ~ D-38)은 `supabase/migrations/004_photo_workflow.sql`입니다.
 >
-> 사진의 조치 상태(일반 · 조치 필요 · 조치 완료, 결정 D-50)는 `supabase/migrations/010_action_state.sql`입니다.
+> 사진의 조치 상태(일반 · 조치 필요 · 조치 완료, 결정 D-50)는 `supabase/migrations/010_action_state.sql`, 조치 전 사진 잇기(결정 D-52)는 `011_resolves_photo.sql`입니다.
 
 ---
 
@@ -181,6 +181,7 @@
 | `work_detail` | text | | ✍️ | 세부공종. 고르지 않으면 비어 있음 |
 | `note` | text | | ✍️ | 메모 (지적 내용). 비워도 됨 |
 | `action_state` | text | ✅ | ✍️ | 조치 상태 (결정 D-50). `none` 일반 (기본) / `needed` 조치 필요 / `done` 조치 완료. 올릴 때 고르고, 이후에는 17장 함수로만 바꾼다 |
+| `resolves_photo_id` | uuid | ❌ | ✍️ | 이 조치 완료 사진이 고친 조치 전 사진 (결정 D-52, 011). `photos.id` 참조, 안 이었으면 비어 있음. 올릴 때만 정한다 |
 | `status` | text | ✅ | ⚡ | `open` / `resolved`. **`action_state`에서 서버가 채운다** — `done`이면 `resolved`, 아니면 `open`. 예전 웹과 3D 보기가 읽을 수 있게 남겨 둔 칸 |
 | `resolved_at` | timestamptz | | ⚡ | 조치 완료 시각 |
 | `resolved_by` | uuid | | ⚡ | 조치 완료 처리자 |
@@ -201,6 +202,7 @@
 - 공간은 **로그인한 현장의 공간**이어야 함
 - `uploader_id`는 **로그인한 본인**이어야 함
 - 새 사진의 `status`는 `action_state`와 맞아야 함 (`done`이면 `resolved`, 아니면 `open`)
+- `resolves_photo_id`는 `action_state = done`인 사진만 가질 수 있고, 가리키는 사진은 **같은 현장 · 같은 공간 · 취소하지 않음 · `needed`** 여야 함 (`photos_check_resolves`, D-52). 한 조치 전 사진에 조치 완료 사진 여럿 가능
 - 저장 경로가 3장의 규칙과 같아야 함
 - `tag_id`를 보내면 그 표식이 같은 공간의 것이어야 함
 
@@ -681,7 +683,7 @@ https://<사이트 주소>/invite/{token}
 - 감리 회원은 자기가 올린 사진의 공종 · 메모만 고칠 수 있고 분류는 `감리`로 고정입니다
 - 긴급(`is_urgent`)은 고칠 수 없습니다 (18장)
 - 조치 상태를 바꾸면 `photo_edits`에 `resolve`(조치 완료) · `reopen`(조치 필요로) · `edit`(그 밖의 바뀜, `before` · `after`에 `action_state`)로 남습니다
-- 색 (결정 D-50): 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강. 긴급도 조치 완료가 되면 초록입니다. 색은 DB에 저장하지 않고 화면이 `action_state`와 `is_urgent`로 정합니다 (`web/src/lib/photo-tone.ts`)
+- 색 (결정 D-50): 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강. 긴급도 조치 완료가 되면 초록입니다. 색은 DB에 저장하지 않고 화면이 `action_state`와 `is_urgent`로 정합니다 (`web/src/lib/photo-tone.ts`). 조치 완료 사진이 이어진 조치 전 사진(`photo_list.has_fix`)은 보라 "조치됨(전)" (D-52)
 
 ---
 
@@ -734,3 +736,44 @@ https://<사이트 주소>/invite/{token}
 
 - 확인: `node supabase/test/realtime-test.mjs` — TEST 현장 사진 한 장의 상태를 바꿨다 되돌리고, 관리자는 받고 다른 현장 사람은 못 받는지 본다
 - 무료 등급 한도: 동시 연결 200, 한 달 메시지 200만 건. 화면 하나가 연결 하나다 (3D 보기는 옆 패널까지 둘)
+
+---
+
+## 20. AI 공종 추천 · 설명 (결정 D-51)
+
+올리는 화면에서 찍은 사진을 AI가 보고 공종과 설명을 제안합니다. **DB에 새로 저장하는 값은 없습니다** — 사람이 확인한 `work_*`와 `note`가 그대로 저장됩니다.
+
+### 흐름
+
+1. 브라우저가 사진을 긴 변 1024px JPEG로 줄여 `POST /api/photos/suggest`(현장 id · 위치 이름 · 사진)로 보냄
+2. 서버가 로그인을 확인하고, **요청한 사람의 로그인으로** 그 현장 `work_types`를 읽음 (구성원이 아니면 비어서 404)
+3. 서버가 Anthropic Messages API를 부름. 공종 목록에 번호를 붙여 보내고, 도구 호출(`report_photo`)로 `work_index` · `confidence` · `description`만 받음
+4. 서버가 번호를 목록의 줄로 바꾸고(범위 밖이면 null), 설명은 200자로 자르고, 확실도는 `high` · `medium` · `low`로 맞춰 돌려줌
+
+### 응답
+
+| 칸 | 내용 |
+|---|---|
+| `work` | `{ tech, name, detail }` — 그 현장 목록의 한 줄. 정하지 못하면 `null` |
+| `confidence` | `high` 확실 / `medium` 보통 / `low` 불확실 |
+| `description` | 메모에 쓸 설명, 200자 이내 |
+
+오류: 401 로그인 필요 · 400 입력 부족 · 404 공종 목록 없음 · 413 사진이 큼(1.5MB 초과) · 502 AI 호출 실패 · **503 키가 없음(기능 꺼짐)**
+
+### 환경 변수 (사이트 서버, 저장소에 올리지 않음)
+
+| 이름 | 내용 |
+|---|---|
+| `ANTHROPIC_API_KEY` | Anthropic API 키. **서버에만**. 없으면 AI 추천이 꺼지고 올리기는 그대로 됨 |
+| `ANTHROPIC_MODEL` | 선택. 기본 `claude-haiku-5-5` |
+| `ANTHROPIC_MESSAGES_URL` | 선택. Anthropic 방식(Messages API)을 받는 주소. 기본 `https://api.anthropic.com/v1/messages`. 학교 · 회사의 API 게이트웨이를 쓰면 그 주소를 넣는다 (예: `https://factchat-cloud.mindlogic.ai/v1/gateway/claude/v1/messages/`, 끝의 `/` 까지). 이때 `ANTHROPIC_MODEL`은 게이트웨이의 모델 이름(예: `claude-sonnet-5`)이고 `ANTHROPIC_API_KEY`는 게이트웨이에서 받은 키다 |
+
+### 조치 전 사진 찾기 (결정 D-52)
+
+`POST /api/photos/match`(공간 id · 방금 찍은 사진) — 조치 완료 사진을 올릴 때 같은 곳의 조치 전 사진을 AI가 찾는다. 아무것도 저장하지 않는다.
+
+1. 서버가 요청한 사람의 로그인으로 `photo_list`에서 그 공간의 `action_state = needed` 사진을 읽음. 아직 조치 완료가 이어지지 않은 것(`has_fix` 거짓)을 앞에, 최근 것부터 **최대 8장**
+2. 후보의 표시용 사진(`display_path`)을 저장소에서 받아 방금 찍은 사진(긴 변 1024px)과 함께 Anthropic API에 보냄. 후보마다 "공종 · 메모 · 날짜"를 붙임
+3. 도구 호출(`report_match`)로 `match_index` · `confidence` · `reason`(80자 이내)만 받음. 범위 밖이면 없음으로 본다
+
+응답: `{ photoId, confidence, reason }` — `photoId`가 없으면 같은 곳을 찾지 못한 것. 오류: 401 · 400 · 413 · 502 · **503 키가 없음**. 환경 변수는 위 20장과 같다 (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`)
