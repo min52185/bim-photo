@@ -550,7 +550,7 @@ async function addPhoto(fields) {
 }
 
 await check("감리 분류 — 조합 이름은 맨 뒤 (W-08, D-35)", async () => {
-  s.id3 = await addPhoto({ is_quality: true, is_supervision: true, note: "연결 테스트 — 품질 + 감리 (가상)" });
+  s.id3 = await addPhoto({ is_quality: true, is_supervision: true, action_state: "needed", note: "연결 테스트 — 품질 + 감리 (가상)" });
   const p = await readPhoto(s.id3);
   expect(p?.category_key === "품질,감리", `분류 조합이 ${p?.category_key}`);
   return "품질,감리";
@@ -599,12 +599,38 @@ await check("조치 완료는 감리를 뺀 구성원 모두 (P-15, D-42)", asyn
 });
 
 await check("여러 장 한 번에 조치 완료 (P-15)", async () => {
-  const id = await addPhoto({ is_safety: true, note: "연결 테스트 — 여러 장 조치 완료 (가상)" });
+  const id = await addPhoto({ is_safety: true, action_state: "needed", note: "연결 테스트 — 여러 장 조치 완료 (가상)" });
   const r = await rpc("set_photos_status", { p_photo_ids: [id, s.id3], p_status: "resolved" }, s.worker);
   expect(r.ok && r.json === 2, why(r));
   const p = await readPhoto(id);
   expect(p.status === "resolved", JSON.stringify(p));
   return "2장";
+});
+
+await check("조치 상태 — 기본은 일반, 긴급은 조치 필요, 조치 완료로 올리면 처리자가 올린 사람 (D-50)", async () => {
+  const plain = await readPhoto(await addPhoto({ is_safety: true, note: "연결 테스트 — 일반 (가상)" }));
+  expect(plain.action_state === "none" && plain.status === "open", JSON.stringify(plain));
+  const urgent = await readPhoto(await addPhoto({ is_safety: true, is_urgent: true, note: "연결 테스트 — 긴급 상태 (가상)" }));
+  expect(urgent.action_state === "needed", `긴급 사진의 상태가 ${urgent.action_state}`);
+  const done = await readPhoto(await addPhoto({ is_safety: true, action_state: "done", note: "연결 테스트 — 조치 완료로 올림 (가상)" }));
+  expect(done.action_state === "done" && done.status === "resolved" && done.resolved_by === s.worker.id, JSON.stringify(done));
+  return "none · needed · done";
+});
+
+await check("조치 상태 바꾸기 — 일반 사진은 조치 완료 불가, 직접 바꾸기는 올린 사람 · 관리자 (D-50)", async () => {
+  const id = await addPhoto({ is_safety: true, note: "연결 테스트 — 상태 바꾸기 (가상)" });
+  const blocked = await rpc("set_photo_status", { p_photo_id: id, p_status: "resolved" }, s.worker);
+  expect(!blocked.ok, "일반 사진이 조치 완료가 됐습니다!");
+  const other = await rpc("set_photo_action_state", { p_photo_id: id, p_state: "needed" }, s.outsider);
+  expect(!other.ok, "다른 현장 사람이 바꿨습니다!");
+  const r = await rpc("set_photo_action_state", { p_photo_id: id, p_state: "needed" }, s.worker);
+  expect(r.ok, why(r));
+  const back = await rpc("set_photo_action_state", { p_photo_id: id, p_state: "none" }, s.worker);
+  expect(back.ok, why(back));
+  const urgentId = await addPhoto({ is_safety: true, is_urgent: true, note: "연결 테스트 — 긴급은 일반 불가 (가상)" });
+  const noUrgent = await rpc("set_photo_action_state", { p_photo_id: urgentId, p_state: "none" }, s.worker);
+  expect(!noUrgent.ok, "긴급 사진이 일반이 됐습니다!");
+  return "일반 ↔ 조치 필요 ok, 긴급 일반 불가";
 });
 
 await check("취소하면 목록에서 빠지고 기록은 남음 (P-11)", async () => {

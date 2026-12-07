@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { loadImage, renderWithBoard } from "@/lib/board";
 import { inOrder, type Category } from "@/lib/categories";
 import { locationLabel } from "@/lib/field-location";
+import { ACTION_BUTTON_ON, ACTION_LABEL, ACTION_STATES, type ActionState } from "@/lib/photo-tone";
 import type { Photo } from "@/lib/photos";
 import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
@@ -56,7 +57,7 @@ export function PhotoActions({ photo, me, siteName }: { photo: Photo; me: Me; si
           고치기
         </button>
       )}
-      {me.role !== "supervisor" && (
+      {me.role !== "supervisor" && photo.actionState !== "none" && (
         <button
           type="button"
           disabled={busy}
@@ -64,13 +65,13 @@ export function PhotoActions({ photo, me, siteName }: { photo: Photo; me: Me; si
             run(() =>
               createClient().rpc("set_photo_status", {
                 p_photo_id: photo.id,
-                p_status: photo.status === "open" ? "resolved" : "open",
+                p_status: photo.actionState === "needed" ? "resolved" : "open",
               }),
             )
           }
           className={button}
         >
-          {photo.status === "open" ? "조치 완료" : "조치 전으로"}
+          {photo.actionState === "needed" ? "조치 완료" : "조치 필요로"}
         </button>
       )}
       {canChange && (
@@ -124,6 +125,7 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
     detail: photo.workDetail ?? "",
   });
   const [note, setNote] = useState(photo.note ?? "");
+  const [action, setAction] = useState<ActionState>(photo.actionState);
   const [workRows, setWorkRows] = useState<WorkRow[] | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -178,6 +180,11 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
         p_thumb_path: path("thumb"),
       });
       if (error) throw new Error(error.message);
+      // 조치 상태는 보드판과 상관없는 값이라 따로 바꾼다 (감리 회원은 바꿀 수 없다)
+      if (!fixed && action !== photo.actionState) {
+        const changed = await supabase.rpc("set_photo_action_state", { p_photo_id: photo.id, p_state: action });
+        if (changed.error) throw new Error(`분류 · 공종 · 메모는 저장했지만 조치 상태는 바꾸지 못했습니다: ${changed.error.message}`);
+      }
       onDone();
     } catch (e) {
       setStatus("");
@@ -205,6 +212,29 @@ function EditPanel({ photo, me, siteName, onDone }: { photo: Photo; me: Me; site
               </button>
             );
           })}
+        </div>
+      )}
+      {!fixed && (
+        <div className="flex flex-col gap-1 text-sm font-semibold">
+          조치 상태
+          <div className="grid grid-cols-3 gap-1.5">
+            {ACTION_STATES.map((a) => {
+              const on = action === a;
+              const blocked = a === "none" && photo.isUrgent; // 긴급 사진은 일반일 수 없다
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={blocked}
+                  onClick={() => setAction(a)}
+                  className={`min-h-11 rounded border-2 px-1 text-sm font-semibold disabled:opacity-40 ${on ? ACTION_BUTTON_ON[a] : "border-slate-300 font-normal"}`}
+                >
+                  {ACTION_LABEL[a]}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
       <div className="flex flex-col gap-1 text-sm font-semibold">
@@ -278,6 +308,7 @@ type EditValues = {
   work_type?: string;
   work_detail?: string | null;
   note?: string | null;
+  action_state?: ActionState;
 };
 
 type Edit = {
@@ -295,8 +326,10 @@ const workOf = (v: EditValues | null) => workFullLabel({ tech: v?.work_tech, nam
 /** 고친 내용을 사람이 읽는 말로 */
 function describe(e: Edit) {
   if (e.action === "resolve") return "조치 완료";
-  if (e.action === "reopen") return "조치 전으로";
+  if (e.action === "reopen") return "조치 필요로";
   const changes = [
+    e.before?.action_state !== e.after?.action_state &&
+      `조치 상태 ${ACTION_LABEL[e.before?.action_state ?? "none"]} → ${ACTION_LABEL[e.after?.action_state ?? "none"]}`,
     e.before?.category !== e.after?.category && `분류 ${e.before?.category} → ${e.after?.category}`,
     workOf(e.before) !== workOf(e.after) && `공종 ${workOf(e.before)} → ${workOf(e.after)}`,
     e.before?.note !== e.after?.note && `메모 "${e.before?.note ?? ""}" → "${e.after?.note ?? ""}"`,

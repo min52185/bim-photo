@@ -7,6 +7,8 @@
 > 서비스 기능(가입 · 현장 만들기 · 초대 · 모델 올리기 · 보기 권한, 결정 D-25 ~ D-28)은 `supabase/migrations/003_service.sql`입니다 (7-2단계). `models` · `invitations` 테이블, `sites.created_by`, 함수 `create_site` · `invite_member` · `get_invitation` · `accept_invitation`이 들어 있습니다.
 >
 > 감리 회원 · 팀 · 사진 고치기 · 취소 · 조치 완료 · 긴급 알림(결정 D-35 ~ D-38)은 `supabase/migrations/004_photo_workflow.sql`입니다.
+>
+> 사진의 조치 상태(일반 · 조치 필요 · 조치 완료, 결정 D-50)는 `supabase/migrations/010_action_state.sql`입니다.
 
 ---
 
@@ -178,7 +180,8 @@
 | `work_type` | text | ✅ | ✍️ | 공종. 목록에서 고르거나 직접 입력 |
 | `work_detail` | text | | ✍️ | 세부공종. 고르지 않으면 비어 있음 |
 | `note` | text | | ✍️ | 메모 (지적 내용). 비워도 됨 |
-| `status` | text | ✅ | ⚡ | `open` 조치 전 (기본) / `resolved` 조치 완료 |
+| `action_state` | text | ✅ | ✍️ | 조치 상태 (결정 D-50). `none` 일반 (기본) / `needed` 조치 필요 / `done` 조치 완료. 올릴 때 고르고, 이후에는 17장 함수로만 바꾼다 |
+| `status` | text | ✅ | ⚡ | `open` / `resolved`. **`action_state`에서 서버가 채운다** — `done`이면 `resolved`, 아니면 `open`. 예전 웹과 3D 보기가 읽을 수 있게 남겨 둔 칸 |
 | `resolved_at` | timestamptz | | ⚡ | 조치 완료 시각 |
 | `resolved_by` | uuid | | ⚡ | 조치 완료 처리자 |
 | `edited_at` | timestamptz | | ⚡ | 마지막으로 고친 시각. 비어 있으면 고친 적 없음 (17장) |
@@ -193,21 +196,23 @@
 
 - 분류 네 칸 중 **최소 하나는 예**
 - 긴급은 시공 · 안전 · 품질 · 설비 중 **하나 이상**이 있어야 함
-- 감리 회원은 **감리 분류만**, 긴급 불가
+- 감리 회원은 **감리 분류만**, 긴급 불가, 조치 완료(`done`)로 올릴 수 없음
+- 긴급 사진은 **일반(`none`)일 수 없음** — 조치 필요 또는 조치 완료
 - 공간은 **로그인한 현장의 공간**이어야 함
 - `uploader_id`는 **로그인한 본인**이어야 함
-- 새 사진의 `status`는 항상 `open`
+- 새 사진의 `status`는 `action_state`와 맞아야 함 (`done`이면 `resolved`, 아니면 `open`)
 - 저장 경로가 3장의 규칙과 같아야 함
 - `tag_id`를 보내면 그 표식이 같은 공간의 것이어야 함
 
 **서버가 다시 채우는 값** — 웹이 무엇을 보내든 저장 직전에 덮어씁니다 (트리거)
 
 - `uploader_id` ← 로그인한 사람, `uploader_name` ← 그 사람의 `profiles.display_name`
-- `uploaded_at` ← 서버 시계, `status` ← `open`
+- `uploaded_at` ← 서버 시계
+- 긴급인데 `action_state`가 `none`이면 `needed`로 바꾼다. `status` ← `action_state`에서 계산, `done`으로 올린 사진은 `resolved_at` ← 서버 시계, `resolved_by` ← 올린 사람 (D-50)
 - `edited_at` · `canceled_at` · `canceled_by` · `cancel_reason` ← 비움
 - `category_key` ← 분류 네 칸으로 계산
 
-그래서 웹은 `id`, `site_id`, `space_id`, `tag_id`, `taken_at`, 분류 네 칸, `is_urgent`, `work_tech` · `work_type` · `work_detail`, `note`, 저장 경로 세 개만 보내면 됩니다. 기술 · 세부공종은 비우려면 `null`을 보냅니다 (빈 글자는 거부).
+그래서 웹은 `id`, `site_id`, `space_id`, `tag_id`, `taken_at`, 분류 네 칸, `is_urgent`, `action_state`, `work_tech` · `work_type` · `work_detail`, `note`, 저장 경로 세 개만 보내면 됩니다. 기술 · 세부공종은 비우려면 `null`을 보냅니다 (빈 글자는 거부).
 
 ### photo_edits — 사진을 고친 이력 (결정 D-36)
 
@@ -492,13 +497,13 @@ https://<사이트 주소>/photos/{site_code}?b={동 코드}&r={Room 번호}&sco
 | `photo` | | 이 사진을 크게 열어 둠 (긴급 알림, 18장) |
 | `scope` | | 처음 보여줄 범위: `space`(기본) / `unit` / `level` / `building` / `site` |
 | `cat` | | 처음 열 분류 탭: `시공` · `안전` · `품질` · `설비` · `감리` (5장). 없거나 맞지 않으면 전체 |
-| `status` | | 처음 걸러 볼 상태: `open`(조치 전) / `resolved`(조치 완료). 없으면 전체 |
+| `status` | | 처음 걸러 볼 조치 상태: `none`(일반) / `needed`(조치 필요) / `done`(조치 완료). 예전 값 `open`은 `needed`, `resolved`는 `done`으로 받는다. 없으면 전체 (D-50) |
 | `work` | | 처음 걸러 볼 공종 (예: `안전시설`). 그 범위에 없는 공종이면 무시 |
 | `embed` | | `1`이면 위쪽 메뉴를 숨겨 좁은 패널에 맞춤 (Revit 패널 · 3D 보기 옆 패널) |
 
 - 예: `/photos/SNOWDON?b=101&r=308-02&embed=1`, 3D 보기에서 [안전]을 고르고 연 패널: `/photos/SNOWDON?b=101&r=308-02&cat=안전&embed=1`
 - 값은 URL 인코딩합니다 (공백 · 한글 등)
-- 3D 보기는 조치 전이 기본값이라 `status`를 넘기지 않습니다. 방을 누르면 조치 완료 사진도 함께 보입니다. `조치 완료`를 골랐을 때만 `status=resolved`를 넘깁니다 (결정 D-42)
+- 3D 보기는 조치 필요가 기본값이라 `status`를 넘기지 않습니다. 방을 누르면 일반 · 조치 완료 사진도 함께 보입니다. `일반` · `조치 완료`를 골랐을 때만 `status=none` · `status=done`을 넘깁니다 (결정 D-42, D-50)
 - `cat` · `status` · `work`는 **처음 값**일 뿐입니다. 화면에서 탭 · 걸러 보기를 바꾸면 그대로 바뀝니다
 - `b` · `level` · `unit` · `r` · `from` · `to`는 **서버가 찾는 조건**입니다. 한 번에 최근 300장만 읽으므로 화면 안이 아니라 서버에서 거릅니다 (결정 D-37)
 - **로그인이 필요합니다** (결정 D-26). 로그인하지 않았으면 로그인 화면을 거쳐 같은 주소로 돌아옵니다. `embed=1`이면 로그인 화면도 좁은 패널 모양
@@ -665,8 +670,9 @@ https://<사이트 주소>/invite/{token}
 |---|---|---|
 | `edit_photo(p_photo_id, p_is_construction, p_is_safety, p_is_quality, p_is_supervision, p_work_type, p_note, p_display_path, p_thumb_path, p_work_tech, p_work_detail, p_is_facility)` | 올린 사람 · 현장 관리자 | 분류 · 기술 · 공종 · 세부공종 · 메모 · 새 보드판 파일 경로. 마지막 세 인자는 생략할 수 있다. 기술 · 세부공종은 생략하면 비워지고(008), 설비는 생략하면 그대로(009) |
 | `cancel_photo(p_photo_id, p_reason)` | 올린 사람 · 현장 관리자 | 취소. 사유 필수 |
-| `set_photo_status(p_photo_id, p_status)` | 감리를 뺀 구성원 | `open` · `resolved` |
+| `set_photo_status(p_photo_id, p_status)` | 감리를 뺀 구성원 | `open`(조치 필요) · `resolved`(조치 완료). 조치 필요 ↔ 조치 완료만 바꾼다. 일반 사진에는 쓸 수 없다 (010) |
 | `set_photos_status(p_photo_ids, p_status)` | 감리를 뺀 구성원 | 여러 장 한 번에, 100장까지. 한 장이라도 안 되면 모두 되돌림 |
+| `set_photo_action_state(p_photo_id, p_state)` | 감리를 뺀 구성원 | `none` · `needed` · `done` 직접 바꾸기 (010, D-50). 일반 ↔ 다른 상태는 올린 사람 · 현장 관리자만. 긴급 사진은 일반으로 못 바꿈 |
 
 - 고치면 브라우저가 **원본으로 보드판을 다시 그려** 새 표시용 · 썸네일 파일을 올린 뒤 `edit_photo`를 부릅니다. 이전 파일은 지우지 않습니다 (3장)
 - 함수마다 `photo_edits`에 전후 값을 남깁니다. 사진 화면에서 사진을 크게 보면 이력을 볼 수 있습니다
@@ -674,6 +680,8 @@ https://<사이트 주소>/invite/{token}
 - 장소가 틀린 사진은 고치지 않고, 취소한 뒤 맞는 QR로 다시 올립니다
 - 감리 회원은 자기가 올린 사진의 공종 · 메모만 고칠 수 있고 분류는 `감리`로 고정입니다
 - 긴급(`is_urgent`)은 고칠 수 없습니다 (18장)
+- 조치 상태를 바꾸면 `photo_edits`에 `resolve`(조치 완료) · `reopen`(조치 필요로) · `edit`(그 밖의 바뀜, `before` · `after`에 `action_state`)로 남습니다
+- 색 (결정 D-50): 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강. 긴급도 조치 완료가 되면 초록입니다. 색은 DB에 저장하지 않고 화면이 `action_state`와 `is_urgent`로 정합니다 (`web/src/lib/photo-tone.ts`)
 
 ---
 

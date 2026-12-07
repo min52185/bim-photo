@@ -1,4 +1,5 @@
 import "server-only";
+import type { ActionState } from "@/lib/photo-tone";
 import { readAll } from "@/lib/read-all";
 import type { Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
@@ -31,7 +32,7 @@ export type Photo = {
   workType: string; // 공종
   workDetail: string | null; // 세부공종. 고르지 않았으면 비어 있음
   note: string | null;
-  status: "open" | "resolved";
+  actionState: ActionState; // 일반 · 조치 필요 · 조치 완료 (D-50)
   takenAt: string;
   uploaderId: string;
   uploaderName: string;
@@ -160,7 +161,7 @@ export async function loadPhotoScreen(
   let photos = supabase
     .from("photo_list")
     .select(
-      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_tech, work_type, work_detail, note, status, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
+      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_tech, work_type, work_detail, note, action_state, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
     )
     .eq("site_code", site.code);
   if (scope !== "site" && building) photos = photos.eq("building_code", building.code);
@@ -233,7 +234,7 @@ export async function loadPhotoScreen(
       workType: p.work_type,
       workDetail: p.work_detail,
       note: p.note,
-      status: p.status,
+      actionState: p.action_state as ActionState,
       takenAt: p.taken_at,
       uploaderId: p.uploader_id,
       uploaderName: p.uploader_name,

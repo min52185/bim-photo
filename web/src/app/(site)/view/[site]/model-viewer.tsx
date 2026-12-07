@@ -6,16 +6,19 @@ import { masterViewOf, ROOM_CATEGORY_ID, viewerReady } from "@/lib/aps-viewer";
 import { byLevel, GROUP_WIDTH, groupBadges, type Badge, type BadgeGroup } from "@/lib/badge-groups";
 import { listenTaps } from "@/lib/taps";
 import type { Category } from "@/lib/categories";
-import { countByRoom, doneRooms, photosUrl, roomKey, urgentRooms, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
+import { ACTION_LABEL, TONE_CHIP, TONE_TEXT, type Tone } from "@/lib/photo-tone";
+import { countByRoom, photosUrl, roomKey, roomTones, VIEWER_MESSAGE, type PhotoStat, type ViewFilter } from "@/lib/view-filter";
 
 /** 서버에 등록된 공간 (데이터 형식 2장 spaces) */
 export type RoomInfo = { b: string; r: string; name: string; level: string; unit: string };
 
-// 사진 있는 공간의 색 (D-42). 숫자 · 묶음 · 옆 목록도 같은 규칙이다
-const OPEN_COLOR = [0.98, 0.8, 0.08]; // 조치 전 — 노랑
-const URGENT_COLOR = [0.86, 0.15, 0.15]; // 조치 전 긴급 — 빨강
-const DONE_COLOR = [0.02, 0.59, 0.41]; // 조치 완료 — 초록
-const toneText = (urgent: boolean, done: boolean) => (urgent ? "text-red-600" : done ? "text-emerald-700" : "text-amber-700");
+// 사진 있는 공간의 색 (D-42, D-50). 숫자 · 묶음 · 옆 목록도 같은 규칙이다 (src/lib/photo-tone.ts)
+const TONE_COLOR: Record<Tone, number[]> = {
+  needed: [0.98, 0.8, 0.08], // 조치 필요 — 노랑
+  urgent: [0.86, 0.15, 0.15], // 조치 필요 긴급 — 빨강
+  done: [0.02, 0.59, 0.41], // 조치 완료 — 초록
+  normal: [0.45, 0.68, 0.98], // 일반 — 하늘색. 고른 공간의 진한 파랑과 구분된다
+};
 const PICK_COLOR = [0.11, 0.31, 0.85]; // 고른 공간 — 파랑. 3D 안에서 주황과 가장 잘 구분된다
 const BADGE_REACH = 24; // 숫자에서 이만큼(px) 안을 누르면 그 방을 고른 것으로 본다 — 손가락 크기
 const MENU_MARGIN = 80; // 층 목록이 화면 밖으로 나가지 않게 가장자리에서 띄운다 (px)
@@ -61,8 +64,8 @@ export function ModelViewer({
     const t = setTimeout(() => setHintState((h) => (h.id === hint.id ? { ...h, text: "" } : h)), 3000);
     return () => clearTimeout(t);
   }, [hint]);
-  // 숫자는 조치가 남은 사진을 뜻한다. 조치 완료되면 사라지고, 상태를 바꾸면 다시 볼 수 있다 (D-42)
-  const [filter, setFilter] = useState<ViewFilter>({ cat: "", status: "open", work: "" });
+  // 숫자는 조치가 남은 사진(조치 필요)을 뜻한다. 조치 완료되면 사라지고, 상태를 바꾸면 일반 · 조치 완료 사진도 볼 수 있다 (D-42, D-50)
+  const [filter, setFilter] = useState<ViewFilter>({ cat: "", state: "needed", work: "" });
   const [labels, setLabels] = useState<BadgeGroup[]>([]);
   const labelsRef = useRef<BadgeGroup[]>([]); // 누른 곳에서 가까운 숫자를 찾을 때 쓴다
   const [floorMenu, setFloorMenu] = useState<FloorMenu | null>(null);
@@ -77,8 +80,7 @@ export function ModelViewer({
     return (kept.length > 0 ? kept : all).reverse();
   }, [floors, rooms]);
   const counts = useMemo(() => countByRoom(photos, filter), [photos, filter]);
-  const urgent = useMemo(() => urgentRooms(photos, filter), [photos, filter]);
-  const done = useMemo(() => doneRooms(photos, filter), [photos, filter]);
+  const tones = useMemo(() => roomTones(photos, filter), [photos, filter]);
   const works = useMemo(() => [...new Set(photos.map((p) => p.w))].sort((a, b) => a.localeCompare(b, "ko")), [photos]);
   const floorName = floor === null ? null : floors[floor];
   const onFloor = useCallback(
@@ -188,11 +190,7 @@ export function ModelViewer({
         ? PICK_COLOR
         : (counts.get(key) ?? 0) === 0
           ? null
-          : urgent.has(key)
-            ? URGENT_COLOR
-            : done.has(key)
-              ? DONE_COLOR
-              : OPEN_COLOR;
+          : TONE_COLOR[tones.get(key) ?? "normal"];
       if (color) {
         v.show(room.dbId);
         v.setThemingColor(room.dbId, new THREE.Vector4(color[0], color[1], color[2], 0.85), v.model, true);
@@ -200,7 +198,7 @@ export function ModelViewer({
     }
     v.hide(hide); // 사진이 없는 방은 상자가 가리지 않게 숨긴다 (누르면 위치로 찾음)
     v.impl.invalidate(true);
-  }, [modelRooms, counts, urgent, done, picked]);
+  }, [modelRooms, counts, tones, picked]);
 
   // ---------- 숫자 라벨 — 화면을 돌릴 때마다 위치 다시 계산 ----------
   useEffect(() => {
@@ -219,7 +217,7 @@ export function ModelViewer({
           if (!n || !room.box || !onFloor(key)) continue;
           const p = v.worldToClient(room.box.getCenter(new THREE.Vector3()));
           if (p.x < 0 || p.y < 0 || p.x > clientWidth || p.y > clientHeight) continue;
-          next.push({ key, x: p.x, y: p.y, n, urgent: urgent.has(key), done: done.has(key), level: roomInfo.get(key)?.level ?? "" });
+          next.push({ key, x: p.x, y: p.y, n, tone: tones.get(key) ?? "normal", level: roomInfo.get(key)?.level ?? "" });
         }
         const groups = groupBadges(next);
         labelsRef.current = groups;
@@ -233,7 +231,7 @@ export function ModelViewer({
       cancelAnimationFrame(frame);
       v.removeEventListener(window.Autodesk.Viewing.CAMERA_CHANGE_EVENT, update);
     };
-  }, [modelRooms, counts, urgent, done, roomInfo, onFloor]);
+  }, [modelRooms, counts, tones, roomInfo, onFloor]);
 
   // ---------- 숫자 위에 마우스 — 누를 수 있다는 표시 (PC) · 손가락을 대면 같은 표시 (폰) ----------
   // 숫자는 화면 돌리기를 막지 않도록 그림처럼 얹혀 있어, 마우스 위치로 가까운 숫자를 찾는다.
@@ -416,13 +414,14 @@ export function ModelViewer({
           </button>
         ))}
         <select
-          value={filter.status}
-          onChange={(e) => setFilter({ ...filter, status: e.target.value as ViewFilter["status"] })}
+          value={filter.state}
+          onChange={(e) => setFilter({ ...filter, state: e.target.value as ViewFilter["state"] })}
           className="rounded-lg border border-slate-300 px-2 py-0.5"
         >
           <option value="">상태 전체</option>
-          <option value="open">조치 전</option>
-          <option value="resolved">조치 완료</option>
+          <option value="none">{ACTION_LABEL.none}</option>
+          <option value="needed">{ACTION_LABEL.needed}</option>
+          <option value="done">{ACTION_LABEL.done}</option>
         </select>
         <select
           value={filter.work}
@@ -437,7 +436,7 @@ export function ModelViewer({
           ))}
         </select>
         <span className="text-xs text-slate-500">
-          {filter.status === "open" ? "조치 전 사진" : "사진"} {total}장 · 공간 {counts.size}곳
+          {filter.state ? `${ACTION_LABEL[filter.state]} 사진` : "사진"} {total}장 · 공간 {counts.size}곳
         </span>
       </div>
 
@@ -483,7 +482,7 @@ export function ModelViewer({
                 style={{ left: l.x, top: l.y }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 text-xs font-bold shadow transition-transform ${
                   l.rooms.length > 1 ? "rounded border border-white py-0.5" : "rounded-full"
-                } ${l.urgent ? "bg-red-600 text-white" : l.done ? "bg-emerald-600 text-white" : "bg-yellow-400 text-slate-900"} ${
+                } ${TONE_CHIP[l.tone]} ${
                   l.key === hovered ? "z-10 scale-125 ring-2 ring-white" : ""
                 }`}
               >
@@ -541,7 +540,7 @@ export function ModelViewer({
             <div className="flex flex-col gap-3 overflow-y-auto p-4 text-sm">
               <p className="text-slate-600">층을 고르고 방을 누르면 여기에 그 방의 사진이 열립니다.</p>
               <h2 className="font-semibold">
-                {filter.status === "open" ? "조치 전 사진이 있는 공간" : "사진 있는 공간"}
+                {filter.state ? `${ACTION_LABEL[filter.state]} 사진이 있는 공간` : "사진 있는 공간"}
                 {floorName ? ` (${floorName})` : ""} {withPhotos.length}곳
               </h2>
               {withPhotos.length === 0 ? (
@@ -554,7 +553,7 @@ export function ModelViewer({
                       <li key={key}>
                         <button type="button" onClick={() => focus(b, r)} className="flex w-full justify-between px-3 py-2 text-left hover:bg-slate-50">
                           <span>{info ? `${b}동 ${info.level} ${info.unit ? `${info.unit}호 ` : ""}${info.name}` : `${b}동 ${r}`}</span>
-                          <span className={`font-semibold ${toneText(urgent.has(key), done.has(key))}`}>{n}</span>
+                          <span className={`font-semibold ${TONE_TEXT[tones.get(key) ?? "normal"]}`}>{n}</span>
                         </button>
                       </li>
                     );
