@@ -3,8 +3,8 @@
 import { inTab, type Category } from "@/lib/categories";
 import { toneOf, worstTone, type ActionState, type Tone } from "@/lib/photo-tone";
 
-/** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 조치 상태, 공종, 긴급)만 */
-export type PhotoStat = { b: string; r: string; c: string; a: ActionState; w: string; u: boolean };
+/** 3D 색칠에 필요한 사진 한 장의 값 — photo_list 에서 (동, Room 번호, 분류 조합, 조치 상태, 공종, 긴급, 조치 완료 사진이 이어졌는가)만 */
+export type PhotoStat = { b: string; r: string; c: string; a: ActionState; w: string; u: boolean; f: boolean };
 
 export type ViewFilter = {
   cat: "" | Category; // "" = 전체
@@ -14,9 +14,12 @@ export type ViewFilter = {
 
 export const roomKey = (building: string, room: string) => `${building}\u0000${room}`;
 
-/** 조건에 맞는지. 분류는 사진 화면의 탭과 같은 셈법이다 — [안전] → 안전 · 시공,안전 · 안전,품질 · 시공,안전,품질 (D-33) */
+/** 조건에 맞는지. 분류는 사진 화면의 탭과 같은 셈법이다 — [안전] → 안전 · 시공,안전 · 안전,품질 · 시공,안전,품질 (D-33).
+ *  조치 필요를 고르면 조치 완료 사진이 이어진(이미 고친) 조치 전 사진은 빠진다 — 남은 조치만 센다 (D-52) */
 export const matches = (p: PhotoStat, f: ViewFilter) =>
-  (!f.cat || inTab(f.cat, p.c)) && (!f.state || p.a === f.state) && (!f.work || p.w === f.work);
+  (!f.cat || inTab(f.cat, p.c)) &&
+  (!f.state || (p.a === f.state && !(f.state === "needed" && p.f))) &&
+  (!f.work || p.w === f.work);
 
 /** (동, Room 번호)별 장수 */
 export function countByRoom(photos: PhotoStat[], f: ViewFilter) {
@@ -34,7 +37,8 @@ export function roomTones(photos: PhotoStat[], f: ViewFilter) {
   for (const p of photos) {
     if (!matches(p, f)) continue;
     const key = roomKey(p.b, p.r);
-    const tone = toneOf(p.a, p.u);
+    const own = toneOf(p.a, p.u, p.f);
+    const tone = own === "fixed" ? "done" : own; // 이미 고친 조치 전 사진은 방 색에서는 조치 완료(초록)로 본다 (D-52)
     tones.set(key, worstTone(tones.get(key) ?? tone, tone));
   }
   return tones;

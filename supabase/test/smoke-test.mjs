@@ -633,6 +633,20 @@ await check("조치 상태 바꾸기 — 일반 사진은 조치 완료 불가, 
   return "일반 ↔ 조치 필요 ok, 긴급 일반 불가";
 });
 
+await check("조치 전 사진 잇기 — 조치 완료만, 같은 공간의 조치 필요 사진과만 (D-52)", async () => {
+  const before = await addPhoto({ is_safety: true, action_state: "needed", note: "연결 테스트 — 조치 전 (가상)" });
+  const after = await addPhoto({ is_safety: true, action_state: "done", resolves_photo_id: before, note: "연결 테스트 — 조치 후 (가상)" });
+  const list = await rest(`photo_list?select=id,has_fix,resolves_photo_id&id=in.(${before},${after})`, { as: s.worker });
+  const rows = Object.fromEntries((list.json ?? []).map((r) => [r.id, r]));
+  expect(rows[before]?.has_fix === true && rows[after]?.resolves_photo_id === before, JSON.stringify(list.json));
+  // 일반 사진과는 이을 수 없다
+  const plain = await addPhoto({ is_safety: true, note: "연결 테스트 — 일반 (가상)" });
+  const id = randomUUID();
+  const bad = await insertPhoto(s.worker, { id, site_id: s.TEST, space_id: s["T101-02"].id, ...paths(s.TEST, id), is_safety: true, action_state: "done", resolves_photo_id: plain });
+  expect(bad.status !== 201 && /조치 필요 사진/.test(why(bad)), `일반 사진과 이어졌습니다! ${why(bad)}`);
+  return "이어짐 · has_fix · 일반 사진 거부";
+});
+
 await check("취소하면 목록에서 빠지고 기록은 남음 (P-11)", async () => {
   const id = await addPhoto({ is_construction: true, note: "연결 테스트 — 취소할 사진 (가상)" });
   const r = await rpc("cancel_photo", { p_photo_id: id, p_reason: "연결 테스트" }, s.worker);

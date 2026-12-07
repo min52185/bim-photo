@@ -33,6 +33,8 @@ export type Photo = {
   workDetail: string | null; // 세부공종. 고르지 않았으면 비어 있음
   note: string | null;
   actionState: ActionState; // 일반 · 조치 필요 · 조치 완료 (D-50)
+  resolvesPhotoId: string | null; // 조치 완료 사진이 고친 조치 전 사진 (D-52)
+  hasFix: boolean; // 조치 전 사진에 조치 완료 사진이 이어졌는가 (D-52)
   takenAt: string;
   uploaderId: string;
   uploaderName: string;
@@ -161,7 +163,7 @@ export async function loadPhotoScreen(
   let photos = supabase
     .from("photo_list")
     .select(
-      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_tech, work_type, work_detail, note, action_state, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path",
+      "id, site_id, building_name, level, unit, room_number, space_name, space_type, category_key, work_tech, work_type, work_detail, note, action_state, taken_at, uploader_id, uploader_name, is_urgent, acked_by, edited_at, thumb_path, display_path, original_path, resolves_photo_id, has_fix",
     )
     .eq("site_code", site.code);
   if (scope !== "site" && building) photos = photos.eq("building_code", building.code);
@@ -235,6 +237,8 @@ export async function loadPhotoScreen(
       workDetail: p.work_detail,
       note: p.note,
       actionState: p.action_state as ActionState,
+      resolvesPhotoId: p.resolves_photo_id,
+      hasFix: p.has_fix,
       takenAt: p.taken_at,
       uploaderId: p.uploader_id,
       uploaderName: p.uploader_name,

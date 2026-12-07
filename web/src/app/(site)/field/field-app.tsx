@@ -18,6 +18,7 @@ import {
 import { ACTION_BUTTON_ON, ACTION_LABEL, ACTION_STATES, type ActionState } from "@/lib/photo-tone";
 import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
+import { supabaseUrl } from "@/lib/supabase/config";
 import {
   EMPTY_WORK,
   loadWorkRows,
@@ -29,6 +30,7 @@ import {
   type WorkRow,
 } from "@/lib/work-types";
 import { WorkTypePicker } from "@/components/work-type-picker";
+import Image from "next/image";
 import { QrScanner } from "./qr-scanner";
 
 export type FieldSite = { id: string; code: string; name: string; role: Role };
@@ -41,6 +43,21 @@ type Ai =
   | { state: "idle" | "loading" | "off" | "error" }
   | { state: "ok"; work: WorkRow | null; confidence: "high" | "medium" | "low"; description: string };
 const CONFIDENCE_LABEL = { high: "확실", medium: "보통", low: "불확실" } as const;
+
+/** 조치 완료 사진을 이을 수 있는 조치 전 사진 — 같은 공간의 조치 필요 사진 (W-22, D-52) */
+type Before = {
+  id: string;
+  thumb_path: string;
+  work_type: string;
+  work_detail: string | null;
+  note: string | null;
+  taken_at: string;
+  uploader_name: string;
+  has_fix: boolean;
+};
+/** AI 가 고른 조치 전 사진. key 는 어느 촬영에 대한 답인지 (다시 찍으면 낡은 답을 버린다) */
+type BeforeAi = { key: string; photoId: string | null; confidence: "high" | "medium" | "low"; failed: boolean };
+const dayText = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
 // ---------- 이 폰에 저장한 값 (현장 · 위치) — 서버 화면과 어긋나지 않게 useSyncExternalStore 로 읽는다 ----------
 const listeners = new Set<() => void>();
@@ -151,6 +168,11 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   const [applied, setApplied] = useState<{ work: WorkPick | null; note: string }>({ work: null, note: "" });
   const [pickerKey, setPickerKey] = useState(0); // 공종 고르기는 처음 값만 읽으므로, AI 가 채우면 새로 그린다
   const aiSeq = useRef(0);
+  // 조치 완료 사진은 어느 조치 전 사진을 고친 것인지 이을 수 있다 (W-22, D-52). 안 이어도 올릴 수 있다
+  const [befores, setBefores] = useState<Before[] | null>(null);
+  const [linkId, setLinkId] = useState<string | null>(null);
+  const linkTouched = useRef(false); // 사람이 직접 골랐으면 AI 가 바꾸지 않는다
+  const [beforeAi, setBeforeAi] = useState<BeforeAi | null>(null);
   const latest = useRef({ work, note, applied });
   useEffect(() => {
     latest.current = { work, note, applied };
@@ -166,6 +188,56 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   // 긴급은 조치 필요다. 감리 회원은 조치 완료로 올릴 수 없다 (D-42, D-50)
   const state: ActionState = urgent ? "needed" : supervisor && action === "done" ? "none" : action;
   const actionChoices = supervisor ? ACTION_STATES.filter((a) => a !== "done") : ACTION_STATES;
+  const wantsLink = state === "done" && Boolean(location);
+  const shotKey = shot ? String(shot.takenAt.getTime()) : "";
+  const spaceId = location?.spaceId;
+
+  // 이을 수 있는 조치 전 사진 — 아직 조치 완료 사진이 이어지지 않은 것을 앞에, 최근 것부터
+  useEffect(() => {
+    if (!wantsLink || !spaceId) return;
+    let stale = false;
+    createClient()
+      .from("photo_list")
+      .select("id, thumb_path, work_type, work_detail, note, taken_at, uploader_name, has_fix")
+      .eq("space_id", spaceId)
+      .eq("action_state", "needed")
+      .order("has_fix", { ascending: true })
+      .order("taken_at", { ascending: false })
+      .limit(20)
+      .then(({ data }) => {
+        if (!stale) setBefores((data ?? []) as Before[]);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [wantsLink, spaceId, done]);
+
+  // 조치 완료 사진을 찍으면 AI 가 같은 곳의 조치 전 사진을 찾는다. 확실 · 보통이고 사람이 아직 안 골랐으면 미리 고른다
+  useEffect(() => {
+    if (!wantsLink || !spaceId || !shot) return;
+    let stale = false;
+    (async () => {
+      try {
+        const form = new FormData();
+        form.set("space", spaceId);
+        form.set("image", await renderPlain(await loadImage(shot.file), 1024), "photo.jpg");
+        const res = await fetch("/api/photos/match", { method: "POST", body: form });
+        if (stale) return;
+        if (res.status === 503) return setBeforeAi({ key: shotKey, photoId: null, confidence: "low", failed: false });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error);
+        setBeforeAi({ key: shotKey, photoId: body.photoId, confidence: body.confidence, failed: false });
+        if (body.photoId && body.confidence !== "low" && !linkTouched.current) setLinkId(body.photoId);
+      } catch {
+        if (!stale) setBeforeAi({ key: shotKey, photoId: null, confidence: "low", failed: true });
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [wantsLink, spaceId, shot, shotKey]);
+  const matching = wantsLink && Boolean(shot) && beforeAi?.key !== shotKey;
+  const aiBefore = beforeAi?.key === shotKey ? beforeAi : null;
 
   function chooseSite(id: string) {
     saveSiteId(id);
@@ -244,6 +316,9 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
     setPending(null);
     setPreview("");
     setShot({ file, takenAt: new Date() }); // 촬영 시각 — 폰 시계 (W-11)
+    linkTouched.current = false; // 새 사진이면 AI 가 다시 고른다
+    setLinkId(null);
+    setBeforeAi(null);
     void askAi(file);
   }
 
@@ -338,6 +413,8 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         is_supervision: cats.includes("감리"),
         is_urgent: urgent,
         action_state: state,
+        // 조치 전 사진과 이을 때만 보낸다 — 안 이으면 이 칸이 없는 예전 DB 에서도 올라간다
+        ...(state === "done" && linkId ? { resolves_photo_id: linkId } : {}),
         ...workColumns(work),
         note: note.trim() || null,
         original_path: path("original"),
@@ -355,6 +432,9 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
       setShot(null);
       setPreview("");
       setNote("");
+      linkTouched.current = false;
+      setLinkId(null);
+      setBeforeAi(null);
       aiSeq.current++;
       setAi({ state: "idle" });
       setApplied({ work: null, note: "" });
@@ -515,6 +595,92 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             </p>
           </div>
 
+          {/* 조치 전 사진 잇기 (W-22, D-52) — 조치 완료로 올릴 때, 같은 공간의 조치 필요 사진 중 이 사진이 고친 것을 고른다. AI 가 먼저 찾아 준다 */}
+          {state === "done" && (
+            <div>
+              <p className="mb-1.5 text-sm font-semibold">
+                어느 조치 전 사진을 고친 건가요? <span className="font-normal text-slate-500">(안 골라도 됩니다)</span>
+              </p>
+              {shot && (
+                <p className="mb-1.5 rounded-lg bg-brand-soft px-3 py-2 text-sm text-slate-700">
+                  {matching
+                    ? "✨ AI가 같은 곳을 찾고 있습니다…"
+                    : aiBefore?.failed
+                      ? "AI가 찾지 못했습니다. 직접 고르세요"
+                      : aiBefore?.photoId && aiBefore.confidence !== "low"
+                        ? linkId === aiBefore.photoId
+                          ? `✨ AI가 같은 곳을 찾았습니다 (${CONFIDENCE_LABEL[aiBefore.confidence]}). 아니면 다른 사진을 누르세요`
+                          : "✨ AI가 찾은 사진이 아닌 다른 사진을 골랐습니다"
+                        : aiBefore?.photoId
+                          ? "AI가 이 사진일 수도 있다고 봤습니다 (불확실). 맞으면 누르세요"
+                          : "AI가 같은 곳을 찾지 못했습니다. 직접 고르세요"}
+                </p>
+              )}
+              {befores === null ? (
+                <p className="text-sm text-slate-500">조치 전 사진을 불러오는 중…</p>
+              ) : befores.length === 0 ? (
+                <p className="text-sm text-slate-500">이 공간에는 조치 필요 사진이 없습니다. 이어지지 않고 올라갑니다</p>
+              ) : (
+                <ul className="flex gap-2 overflow-x-auto pb-1">
+                  <li className="shrink-0">
+                    <button
+                      type="button"
+                      aria-pressed={linkId === null}
+                      onClick={() => {
+                        linkTouched.current = true;
+                        setLinkId(null);
+                      }}
+                      className={`flex h-full w-24 items-center justify-center rounded-xl border-2 p-2 text-center text-sm font-semibold ${
+                        linkId === null ? "border-brand bg-brand-soft text-brand" : "border-slate-300 text-slate-600"
+                      }`}
+                    >
+                      잇지 않음
+                    </button>
+                  </li>
+                  {befores.map((b) => {
+                    const on = linkId === b.id;
+                    return (
+                      <li key={b.id} className="w-28 shrink-0">
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => {
+                            linkTouched.current = true;
+                            setLinkId(b.id);
+                          }}
+                          className={`block w-full text-left ${on ? "" : "opacity-90"}`}
+                        >
+                          <span
+                            className={`relative block aspect-square overflow-hidden rounded-xl border-4 bg-slate-100 ${
+                              on ? "border-violet-600" : "border-transparent"
+                            }`}
+                          >
+                            <Image
+                              src={`${supabaseUrl}/storage/v1/object/public/photos/${b.thumb_path}`}
+                              alt={`${b.work_type} ${b.note ?? ""}`}
+                              fill
+                              unoptimized
+                              sizes="112px"
+                              className="object-cover"
+                            />
+                            {aiBefore?.photoId === b.id && (
+                              <span className="absolute left-1 top-1 rounded bg-slate-900/80 px-1 text-xs font-semibold text-white">✨ AI</span>
+                            )}
+                            {b.has_fix && (
+                              <span className="absolute bottom-1 left-1 rounded bg-violet-600 px-1 text-xs font-semibold text-white">조치됨</span>
+                            )}
+                          </span>
+                          <span className="mt-1 block truncate text-xs text-slate-700">{b.note || b.work_type}</span>
+                          <span className="block text-xs text-slate-500">{dayText.format(new Date(b.taken_at))}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
           {/* 긴급 (W-18) — 고른 분류의 팀과 관리자에게 바로 알림. 사진마다 정한다 */}
           {!supervisor && (
             <label
@@ -612,6 +778,11 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
               {inOrder(cats).join(" · ")} · {workLabel(work)} · {ACTION_LABEL[state]}
               {note && ` · ${note}`}
             </p>
+            {state === "done" && linkId && (
+              <p className="mt-2 rounded-lg bg-violet-50 p-2 text-sm text-violet-900">
+                조치 전 사진과 이어집니다 — 그 사진은 조치됨(보라)으로 바뀝니다
+              </p>
+            )}
             {cats.includes("감리") && !supervisor && (
               <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">감리에게도 보이는 사진입니다</p>
             )}

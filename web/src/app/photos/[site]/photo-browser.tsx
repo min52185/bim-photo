@@ -151,7 +151,14 @@ export function PhotoBrowser({
       />
 
       {opened && (
-        <Viewer photo={opened} me={me} siteName={siteName} embedded={embedded} onClose={() => setOpenedId("")} />
+        <Viewer
+          photo={opened}
+          all={photos}
+          me={me}
+          siteName={siteName}
+          embedded={embedded}
+          onClose={() => setOpenedId("")}
+        />
       )}
     </div>
   );
@@ -388,8 +395,9 @@ function PhotoGrid({
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {photos.map((p) => {
-        // 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강 (긴급도 조치 완료면 초록, D-50)
-        const tone = toneOf(p.actionState, p.isUrgent);
+        // 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강 (긴급도 조치 완료면 초록, D-50).
+        // 조치 완료 사진이 이어진 조치 전 사진은 보라 (D-52)
+        const tone = toneOf(p.actionState, p.isUrgent, p.hasFix);
         return (
         <li key={p.id}>
           <button
@@ -455,18 +463,29 @@ const subscribeFullscreen = (cb: () => void) => {
  */
 function Viewer({
   photo,
+  all,
   me,
   siteName,
   embedded,
   onClose,
 }: {
   photo: Photo;
+  all: Photo[]; // 같은 화면의 사진들 — 이어진 조치 전 · 후 사진을 찾는다 (D-52)
   me: Me;
   siteName: string;
   embedded: boolean;
   onClose: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  // 조치 전 · 후 비교 (P-19, D-52): 이 사진이 조치 완료면 이어진 조치 전 사진, 조치 전이면 이어진 조치 완료 사진(여럿일 수 있다)
+  const pairs = useMemo(() => {
+    const before = photo.resolvesPhotoId ? all.find((p) => p.id === photo.resolvesPhotoId) : undefined;
+    if (before) return [{ before, after: photo }];
+    return all.filter((p) => p.resolvesPhotoId === photo.id).map((after) => ({ before: photo, after }));
+  }, [photo, all]);
+  const [compare, setCompare] = useState(false);
+  const [pairIndex, setPairIndex] = useState(0);
+  const pair = pairs[Math.min(pairIndex, pairs.length - 1)];
   // 아이폰 사파리는 사진에 전체 화면을 지원하지 않아 버튼을 감춘다
   const canFullscreen = useSyncExternalStore(noSubscribe, () => document.fullscreenEnabled, () => false);
   const fullscreen = useSyncExternalStore(subscribeFullscreen, () => document.fullscreenElement !== null, () => false);
@@ -498,7 +517,7 @@ function Viewer({
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-semibold">
             {photo.isUrgent && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-xs">긴급</span>}
-            {photo.categoryKey} · {workFullLabel({ tech: photo.workTech, name: photo.workType, detail: photo.workDetail })} · {ACTION_LABEL[photo.actionState]}
+            {photo.categoryKey} · {workFullLabel({ tech: photo.workTech, name: photo.workType, detail: photo.workDetail })} · {toneOf(photo.actionState, photo.isUrgent, photo.hasFix) === "fixed" ? "조치됨(전)" : ACTION_LABEL[photo.actionState]}
           </span>
           <span className="text-white/80">
             {photo.buildingName} {spaceLabel(photo)} · {dateText.format(new Date(photo.takenAt))} · {photo.uploaderName}
@@ -535,10 +554,53 @@ function Viewer({
             새 창으로 보기
           </button>
         )}
+        {pair && (
+          <button
+            type="button"
+            aria-pressed={compare}
+            onClick={() => setCompare(!compare)}
+            className={`min-h-11 rounded px-3 font-semibold ${compare ? "bg-violet-600 text-white" : "border border-violet-300 text-violet-200"}`}
+          >
+            조치 전·후 비교{pairs.length > 1 ? ` (${pairs.length}장)` : ""}
+          </button>
+        )}
+        {compare && pairs.length > 1 && (
+          <select
+            aria-label="비교할 조치 완료 사진"
+            value={pairIndex}
+            onChange={(e) => setPairIndex(Number(e.target.value))}
+            className="min-h-11 rounded border border-white/40 bg-black px-2"
+          >
+            {pairs.map((x, i) => (
+              <option key={x.after.id} value={i}>
+                조치 후 {i + 1} · {dateText.format(new Date(x.after.takenAt))}
+              </option>
+            ))}
+          </select>
+        )}
         <PhotoActions photo={photo} me={me} siteName={siteName} />
       </div>
       <div ref={stage} className="relative mt-3 min-h-0 flex-1 bg-black [&:fullscreen]:mt-0">
-        <ZoomImage key={photo.id} src={photo.displayUrl} alt={photo.note ?? photo.workType} />
+        {compare && pair ? (
+          <div className="absolute inset-0 grid grid-rows-2 gap-2 md:grid-cols-2 md:grid-rows-1">
+            {(
+              [
+                ["조치 전", "bg-violet-600", pair.before],
+                ["조치 후", "bg-emerald-600", pair.after],
+              ] as const
+            ).map(([label, chip, p]) => (
+              <div key={label} className="relative min-h-0 overflow-hidden">
+                <ZoomImage key={p.id} src={p.displayUrl} alt={`${label} ${p.note ?? p.workType}`} />
+                <span className={`pointer-events-none absolute left-2 top-2 rounded px-2 py-1 text-sm font-bold text-white ${chip}`}>{label}</span>
+                <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
+                  {dateText.format(new Date(p.takenAt))} · {p.uploaderName}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <ZoomImage key={photo.id} src={photo.displayUrl} alt={photo.note ?? photo.workType} />
+        )}
         {fullscreen && (
           <button
             type="button"
