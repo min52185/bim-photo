@@ -108,9 +108,10 @@ Revit 모델(.rvt)은 수정하지 않습니다. 애드인은 모델에서 프�
 ### 배포
 
 - `main`에 올라간 커밋은 Vercel이 https://bim-photo.vercel.app 으로 **자동 배포**합니다 (2 ~ 3분)
-- **조원은 브랜치에 올리고 PR을 엽니다.** Vercel 무료 등급은 비공개 저장소에서 Vercel 계정 주인(min52185)이 아닌 사람의 커밋을 배포하지 않습니다 (`Git author … must have access to the project on Vercel`). 그래서 조원 브랜치에는 미리보기 주소가 없고, 조원이 `main`에 직접 올려도 배포되지 않습니다
-- 저장소 관리자가 PR을 **Create a merge commit**으로 합치면 합친 커밋의 작성자가 관리자라 배포됩니다. Squash · Rebase로 합치면 커밋 작성자가 조원으로 남아 배포가 막힙니다
-- PR을 열기 전에 웹을 바꿨으면 `web`에서 `npm run build`가 통과하는지 봅니다. 로그인 뒤 화면을 확인하지 못했으면 PR 설명에 적어 둡니다
+- 저장소가 **공개**라서 조원이 `main`에 직접 올리거나 PR을 합쳐도 배포됩니다 (2026-12-02 · 12-07 조원 커밋으로 확인)
+  - 저장소를 비공개로 바꾸면 Vercel 무료 등급은 Vercel 계정 주인(min52185)이 아닌 사람의 커밋을 배포하지 않습니다 (`Git author … must have access to the project on Vercel`). 그때는 조원이 PR을 열고, 주인이 **Create a merge commit**으로 합쳐야 배포됩니다. Squash · Rebase로 합치면 막힙니다
+- **서버 SQL(`supabase/migrations/`)을 새로 만들었으면, 웹을 `main`에 올리기 전에 먼저 Supabase SQL Editor에서 실행합니다.** 웹이 먼저 배포되면 서버에 없는 칸을 찾아 사진 화면 · 올리기가 멈춥니다 (2026-12-07에 실제로 생겨 008 ~ 011을 바로 적용함). 실행 순서와 확인 결과는 [supabase/README](supabase/README.md)
+- 올리기 전에 웹을 바꿨으면 `web`에서 `npm run build`가 통과하는지 봅니다. 로그인 뒤 화면을 확인하지 못했으면 PR 설명이나 커밋 메시지에 적어 둡니다
 
 ---
 
