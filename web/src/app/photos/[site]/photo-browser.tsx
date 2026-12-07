@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
 import { inTab, tabsOf, toTab, type Category, type Tab } from "@/lib/categories";
+import { ACTION_LABEL, ACTION_STATES, TONE_BORDER, TONE_CHIP, TONE_LABEL, toActionState, toneOf } from "@/lib/photo-tone";
 import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type FileKind } from "@/lib/photo-zip";
 import type { Photo } from "@/lib/photos";
 import { createClient } from "@/lib/supabase/client";
@@ -11,10 +12,8 @@ import { VIEWER_MESSAGE } from "@/lib/view-filter";
 import { workFullLabel, workLabel } from "@/lib/work-types";
 import { PhotoActions, type Me } from "./photo-actions";
 
-/** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29) */
+/** 주소로 정하는 처음 값 (cat · status · work · photo, 데이터 형식 12장). 3D 보기에서 고른 조건이 넘어온다 (D-29). status 는 none · needed · done (예전 open · resolved 도 받는다) */
 export type Initial = { cat?: string; status?: string; work?: string; photo?: string };
-
-const STATUS_LABEL = { open: "조치 전", resolved: "조치 완료" } as const;
 
 const dateText = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
@@ -54,7 +53,7 @@ export function PhotoBrowser({
   const [spaceType, setSpaceType] = useState("");
   // 그 범위에 없는 공종 · 맞지 않는 상태는 무시하고 전체로
   const [workType, setWorkType] = useState(initial.work && workTypes.includes(initial.work) ? initial.work : "");
-  const [status, setStatus] = useState(initial.status === "open" || initial.status === "resolved" ? initial.status : "");
+  const [status, setStatus] = useState<string>(toActionState(initial.status));
   const [chosenTab, setTab] = useState<Tab>(toTab(initial.cat));
   // 고치면 화면이 새 값을 다시 받으므로 사진이 아니라 번호로 기억한다. 취소한 사진은 사라져 저절로 닫힌다
   const [openedId, setOpenedId] = useState(initial.photo ?? "");
@@ -67,7 +66,7 @@ export function PhotoBrowser({
     (p) =>
       (!spaceType || p.spaceType === spaceType) &&
       (!workType || p.workType === workType) &&
-      (!status || p.status === status),
+      (!status || p.actionState === status),
   );
   const tabs = tabsOf(filtered.map((p) => p.categoryKey), categories);
   // 이 사람에게 없는 탭(감리 회원의 [안전] 등)이 주소로 오면 전체로
@@ -102,8 +101,8 @@ export function PhotoBrowser({
           label="상태"
           value={status}
           onChange={setStatus}
-          options={["open", "resolved"]}
-          labelOf={(v) => STATUS_LABEL[v as keyof typeof STATUS_LABEL]}
+          options={[...ACTION_STATES]}
+          labelOf={(v) => ACTION_LABEL[v as keyof typeof ACTION_LABEL]}
         />
       </div>
 
@@ -181,7 +180,7 @@ function SelectBar({
   const abort = useRef<AbortController | null>(null);
   const tooMany = chosen.length > MAX_BATCH;
   const allShown = shown.length > 0 && shown.every((p) => chosen.some((c) => c.id === p.id));
-  const open = chosen.filter((p) => p.status === "open");
+  const open = chosen.filter((p) => p.actionState === "needed"); // 조치 필요만 조치 완료로 바꾼다. 일반 사진은 해당 없음
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -388,7 +387,10 @@ function PhotoGrid({
   if (photos.length === 0) return empty ? <p className="text-sm text-slate-500">{empty}</p> : null;
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-      {photos.map((p) => (
+      {photos.map((p) => {
+        // 일반 파랑 · 조치 필요 노랑 · 조치 완료 초록 · 긴급 빨강 (긴급도 조치 완료면 초록, D-50)
+        const tone = toneOf(p.actionState, p.isUrgent);
+        return (
         <li key={p.id}>
           <button
             type="button"
@@ -397,7 +399,7 @@ function PhotoGrid({
             className="flex w-full flex-col gap-1.5 text-left"
           >
             <span
-              className={`relative block aspect-square overflow-hidden rounded-lg bg-slate-100 ${
+              className={`relative block aspect-square overflow-hidden rounded-lg border-4 bg-slate-100 ${TONE_BORDER[tone]} ${
                 selected?.has(p.id) ? "ring-4 ring-brand" : ""
               }`}
             >
@@ -412,10 +414,10 @@ function PhotoGrid({
                   ✓
                 </span>
               )}
-              {p.status === "resolved" && (
-                <span className="absolute right-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-xs text-white">조치 완료</span>
-              )}
-              {p.isUrgent && (
+              <span className={`absolute right-1 top-1 rounded px-1.5 py-0.5 text-xs font-semibold ${TONE_CHIP[tone]}`}>
+                {TONE_LABEL[tone]}
+              </span>
+              {p.isUrgent && tone !== "urgent" && (
                 <span className="absolute bottom-1 left-1 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white">긴급</span>
               )}
             </span>
@@ -435,7 +437,8 @@ function PhotoGrid({
             </span>
           </button>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
@@ -495,7 +498,7 @@ function Viewer({
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-semibold">
             {photo.isUrgent && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-xs">긴급</span>}
-            {photo.categoryKey} · {workFullLabel({ tech: photo.workTech, name: photo.workType, detail: photo.workDetail })} · {STATUS_LABEL[photo.status]}
+            {photo.categoryKey} · {workFullLabel({ tech: photo.workTech, name: photo.workType, detail: photo.workDetail })} · {ACTION_LABEL[photo.actionState]}
           </span>
           <span className="text-white/80">
             {photo.buildingName} {spaceLabel(photo)} · {dateText.format(new Date(photo.takenAt))} · {photo.uploaderName}

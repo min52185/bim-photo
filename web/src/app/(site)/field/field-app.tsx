@@ -15,6 +15,7 @@ import {
   saveSiteId,
   type FieldLocation,
 } from "@/lib/field-location";
+import { ACTION_BUTTON_ON, ACTION_LABEL, ACTION_STATES, type ActionState } from "@/lib/photo-tone";
 import { categoriesFor, type Role } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
 import { EMPTY_WORK, loadWorkRows, workColumns, workLabel, type WorkPick, type WorkRow } from "@/lib/work-types";
@@ -72,6 +73,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   const [shot, setShot] = useState<Shot | null>(null);
   const [preview, setPreview] = useState("");
   const [chosen, setChosen] = useState<Category[]>([]);
+  const [action, setAction] = useState<ActionState>("none"); // 일반 · 조치 필요 · 조치 완료 (D-50)
   const [urgentOn, setUrgentOn] = useState(false);
   const [alert, setAlert] = useState<{ ok: boolean; text: string } | null>(null);
   const [workRows, setWorkRows] = useState<WorkRow[] | null>(null);
@@ -93,6 +95,9 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
   // 긴급은 받을 팀이 있는 분류에만 (D-38)
   const urgentTeams = TEAMS.filter((t) => cats.includes(t));
   const urgent = urgentOn && urgentTeams.length > 0;
+  // 긴급은 조치 필요다. 감리 회원은 조치 완료로 올릴 수 없다 (D-42, D-50)
+  const state: ActionState = urgent ? "needed" : supervisor && action === "done" ? "none" : action;
+  const actionChoices = supervisor ? ACTION_STATES.filter((a) => a !== "done") : ACTION_STATES;
 
   function chooseSite(id: string) {
     saveSiteId(id);
@@ -218,6 +223,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
         is_facility: cats.includes("설비"),
         is_supervision: cats.includes("감리"),
         is_urgent: urgent,
+        action_state: state,
         ...workColumns(work),
         note: note.trim() || null,
         original_path: path("original"),
@@ -361,6 +367,37 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             )}
           </div>
 
+          {/* 조치 상태 (W-20, D-50) — 일반 사진 · 조치가 필요한 사진 · 조치를 끝낸 사진. 안 고르면 일반 */}
+          <div>
+            <p className="mb-1.5 text-sm font-semibold">조치 상태</p>
+            <div className={`grid gap-1.5 ${actionChoices.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+              {actionChoices.map((a) => {
+                const on = state === a;
+                return (
+                  <button
+                    key={a}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={urgent && a !== "needed"}
+                    onClick={() => setAction(a)}
+                    className={`rounded-xl border-2 py-3 text-base font-bold disabled:opacity-40 ${on ? ACTION_BUTTON_ON[a] : "border-slate-300"}`}
+                  >
+                    {ACTION_LABEL[a]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {urgent
+                ? "긴급 사진은 조치 필요로 올라갑니다"
+                : state === "none"
+                  ? "보고서용이나 기록용 사진입니다"
+                  : state === "needed"
+                    ? "고쳐야 할 곳을 찍습니다 (조치 전)"
+                    : "고친 뒤의 모습을 찍습니다 (조치 후)"}
+            </p>
+          </div>
+
           {/* 긴급 (W-18) — 고른 분류의 팀과 관리자에게 바로 알림. 사진마다 정한다 */}
           {!supervisor && (
             <label
@@ -445,7 +482,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
             <p className="text-sm text-slate-500">이 위치에 올립니다</p>
             <p className="mt-1 text-xl font-bold">📍 {location.label}</p>
             <p className="mt-2 text-sm text-slate-600">
-              {inOrder(cats).join(" · ")} · {workLabel(work)}
+              {inOrder(cats).join(" · ")} · {workLabel(work)} · {ACTION_LABEL[state]}
               {note && ` · ${note}`}
             </p>
             {cats.includes("감리") && !supervisor && (

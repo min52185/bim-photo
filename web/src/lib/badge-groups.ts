@@ -1,10 +1,12 @@
-// 3D 보기의 숫자 묶기 (V-04, 결정 D-42). 화면 위 위치만 보므로 뷰어 없이 시험할 수 있다
+// 3D 보기의 숫자 묶기 (V-04, 결정 D-42, D-50). 화면 위 위치만 보므로 뷰어 없이 시험할 수 있다
 
-/** 방 하나의 숫자. urgent 는 조치 전 긴급 사진이 있는 방, done 은 조치가 끝난 것으로 보여줄 방 */
-export type Badge = { key: string; x: number; y: number; n: number; urgent: boolean; done: boolean; level: string };
+import { worstTone, type Tone } from "@/lib/photo-tone";
 
-/** 화면에 그릴 표시. 방이 하나면 낱개 숫자, 둘 이상이면 묶음 */
-export type BadgeGroup = { key: string; x: number; y: number; n: number; urgent: boolean; done: boolean; rooms: Badge[] };
+/** 방 하나의 숫자. tone 은 그 방의 색 — 긴급 > 조치 필요 > 조치 완료 > 일반 */
+export type Badge = { key: string; x: number; y: number; n: number; tone: Tone; level: string };
+
+/** 화면에 그릴 표시. 방이 하나면 낱개 숫자, 둘 이상이면 묶음. 묶음의 색은 안에서 가장 급한 색 */
+export type BadgeGroup = { key: string; x: number; y: number; n: number; tone: Tone; rooms: Badge[] };
 
 /** 이보다 가까운 숫자는 손가락으로 구분해 누를 수 없다 (px) */
 export const GROUP_REACH = 44;
@@ -24,8 +26,7 @@ function joined(rooms: Badge[], key: string): BadgeGroup {
     x: rooms.reduce((sum, r) => sum + r.x, 0) / rooms.length,
     y: rooms.reduce((sum, r) => sum + r.y, 0) / rooms.length,
     n: rooms.reduce((sum, r) => sum + r.n, 0),
-    urgent: rooms.some((r) => r.urgent),
-    done: rooms.every((r) => r.done), // 조치 전이 하나라도 섞이면 노랑
+    tone: rooms.map((r) => r.tone).reduce((a, b) => worstTone(a, b)), // 급한 방이 하나라도 섞이면 그 색
     rooms,
   };
 }
