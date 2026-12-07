@@ -14,6 +14,9 @@ export type PhotoSuggestion = {
 export const aiConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY);
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
+// Anthropic 방식(Messages API)을 받는 주소. 기본은 Anthropic. 학교 · 회사의 API 게이트웨이를 쓰면 그 주소를 넣는다
+// (예: https://factchat-cloud.mindlogic.ai/v1/gateway/claude/v1/messages/ — 끝의 / 까지)
+const MESSAGES_URL = process.env.ANTHROPIC_MESSAGES_URL || "https://api.anthropic.com/v1/messages";
 const NOTE_MAX = 200; // photos.note 의 길이 제한과 같다
 
 const TOOL = {
@@ -45,7 +48,7 @@ const imageBlock = (bytes: Uint8Array): ImageBlock => ({
 
 /** 도구 하나를 강제로 부르게 해서 정해진 모양의 결과만 받는다 */
 async function callTool<T>(tool: { name: string }, content: (ImageBlock | TextBlock)[]): Promise<T> {
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  const res = await fetch(MESSAGES_URL, {
     method: "POST",
     headers: {
       "content-type": "application/json",

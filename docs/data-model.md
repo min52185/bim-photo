@@ -766,6 +766,7 @@ https://<사이트 주소>/invite/{token}
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic API 키. **서버에만**. 없으면 AI 추천이 꺼지고 올리기는 그대로 됨 |
 | `ANTHROPIC_MODEL` | 선택. 기본 `claude-haiku-5-5` |
+| `ANTHROPIC_MESSAGES_URL` | 선택. Anthropic 방식(Messages API)을 받는 주소. 기본 `https://api.anthropic.com/v1/messages`. 학교 · 회사의 API 게이트웨이를 쓰면 그 주소를 넣는다 (예: `https://factchat-cloud.mindlogic.ai/v1/gateway/claude/v1/messages/`, 끝의 `/` 까지). 이때 `ANTHROPIC_MODEL`은 게이트웨이의 모델 이름(예: `claude-sonnet-5`)이고 `ANTHROPIC_API_KEY`는 게이트웨이에서 받은 키다 |
 
 ### 조치 전 사진 찾기 (결정 D-52)
 
