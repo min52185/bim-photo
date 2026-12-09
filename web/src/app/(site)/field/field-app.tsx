@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { HighlightedNote } from "@/components/highlighted-note";
 import { loadImage, renderPlain, renderWithBoard, type Board } from "@/lib/board";
 import { inOrder, TEAMS, type Category } from "@/lib/categories";
 import {
@@ -634,7 +635,7 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
                         linkId === null ? "border-brand bg-brand-soft text-brand" : "border-slate-300 text-slate-600"
                       }`}
                     >
-                      잇지 않음
+                      연결 안 함
                     </button>
                   </li>
                   {befores.map((b) => {
@@ -725,10 +726,19 @@ export function FieldApp({ sites, author }: { sites: FieldSite[]; author: string
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={200}
-              rows={2}
+              rows={7}
               placeholder="예: 안전난간 높이 미달"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base"
+              className="field-sizing-content min-h-40 w-full rounded-xl border border-slate-300 px-3 py-2 text-base"
             />
+            {note.trim() && (
+              <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm leading-relaxed text-slate-800">
+                <span className="mb-1 block text-xs text-slate-500">
+                  핵심 표시 · <mark className="rounded bg-red-100 px-0.5 text-red-800">위험·불량</mark>{" "}
+                  <mark className="rounded bg-amber-100 px-0.5 text-amber-900">공종·자재</mark>
+                </span>
+                <HighlightedNote text={note} />
+              </p>
+            )}
             {note && note === applied.note && (
               <p className="mt-1 text-xs text-brand">✨ AI가 사진을 보고 쓴 설명입니다. 사실과 다르면 고치세요</p>
             )}
