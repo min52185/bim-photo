@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+import { HighlightedNote } from "@/components/highlighted-note";
 import { inTab, tabsOf, toTab, type Category, type Tab } from "@/lib/categories";
 import { ACTION_LABEL, ACTION_STATES, TONE_BORDER, TONE_CHIP, TONE_LABEL, toActionState, toneOf } from "@/lib/photo-tone";
 import { downloadUrl, FILE_KIND_LABEL, fileOf, MAX_BATCH, saveAs, zipFiles, type FileKind } from "@/lib/photo-zip";
@@ -438,7 +439,11 @@ function PhotoGrid({
               <span className="text-xs text-slate-500">{workLabel({ name: p.workType, detail: p.workDetail })}</span>
             </span>
             {showSpace && <span className="truncate text-xs font-medium">{spaceLabel(p)}</span>}
-            {p.note && <span className="line-clamp-2 text-xs text-slate-700">{p.note}</span>}
+            {p.note && (
+              <span className="line-clamp-2 text-xs text-slate-700">
+                <HighlightedNote text={p.note} />
+              </span>
+            )}
             <span className="text-xs text-slate-500">
               {dateText.format(new Date(p.takenAt))} · {p.uploaderName}
               {p.editedAt && " · 고침"}
@@ -522,7 +527,11 @@ function Viewer({
           <span className="text-white/80">
             {photo.buildingName} {spaceLabel(photo)} · {dateText.format(new Date(photo.takenAt))} · {photo.uploaderName}
           </span>
-          {photo.note && <span>{photo.note}</span>}
+          {photo.note && (
+            <span>
+              <HighlightedNote text={photo.note} />
+            </span>
+          )}
           <span className="text-xs text-white/60">사진을 누르면 2배로 커지고, 커진 채 끌면 옮겨 봅니다</span>
         </div>
         <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded border border-white/40 px-3">
